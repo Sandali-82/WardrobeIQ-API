@@ -12,6 +12,7 @@ public class GeminiService : IGeminiService
 {
     private readonly HttpClient _http;
     private readonly IConfiguration _config;
+    private readonly ILogger<GeminiService> _logger;
 
     // Tried in order for every request. If a model is unavailable/overloaded
     // (404/503/429), we fall back to the next one instead of failing outright.
@@ -23,10 +24,11 @@ public class GeminiService : IGeminiService
         "gemini-3.1-flash-lite"
     };
 
-    public GeminiService(HttpClient http, IConfiguration config)
+    public GeminiService(HttpClient http, IConfiguration config, ILogger<GeminiService> logger)
     {
         _http = http;
         _config = config;
+        _logger = logger;
     }
 
     public async Task<(List<string> ItemIds, string Explanation)> SuggestOutfitAsync(
@@ -84,6 +86,8 @@ public class GeminiService : IGeminiService
         string imageBase64, string mimeType)
     {
         var apiKey = RequireApiKey();
+        _logger.LogInformation("Undertone analysis requested, image base64 length {Length}, mime type {MimeType}",
+         imageBase64.Length, mimeType);
 
         var prompt = """
             Look at the skin visible in this photo (face, neck, or inner wrist) and estimate
@@ -172,31 +176,55 @@ public class GeminiService : IGeminiService
     private async Task<string> SendGeminiRequestAsync(string apiKey, object requestBody)
     {
         var jsonBody = JsonSerializer.Serialize(requestBody);
+        _logger.LogInformation("Sending Gemini request, payload size {Bytes} bytes", jsonBody.Length);
+
         var errors = new List<string>();
 
         foreach (var model in ModelFallbackChain)
         {
-            var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent?key={apiKey}";
+            // The API key goes in a header instead of the query string so it never
+            // shows up in request URL logs.
+            var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
 
             const int maxAttemptsPerModel = 2;
             for (int attempt = 1; attempt <= maxAttemptsPerModel; attempt++)
             {
-                var response = await _http.PostAsync(url,
-                    new StringContent(jsonBody, Encoding.UTF8, "application/json"));
+                HttpResponseMessage response;
+                try
+                {
+                    using var request = new HttpRequestMessage(HttpMethod.Post, url)
+                    {
+                        Content = new StringContent(jsonBody, Encoding.UTF8, "application/json")
+                    };
+                    request.Headers.Add("x-goog-api-key", apiKey);
+                    response = await _http.SendAsync(request);
+                }
+                catch (HttpRequestException ex)
+                {
+                    _logger.LogWarning(ex, "Gemini model {Model} request failed (network error)", model);
+                    errors.Add($"{model} (network error): {ex.Message}");
+                    break; // move to the next model
+                }
 
                 var raw = await response.Content.ReadAsStringAsync();
 
                 if (response.IsSuccessStatusCode)
+                {
+                    _logger.LogInformation("Gemini model {Model} succeeded", model);
                     return raw;
+                }
 
-                errors.Add($"{model} ({response.StatusCode}): {raw}");
+                var shortBody = raw.Length > 500 ? raw[..500] : raw;
+                _logger.LogWarning("Gemini model {Model} returned {Status} (attempt {Attempt}): {Body}",
+                    model, (int)response.StatusCode, attempt, shortBody);
+                errors.Add($"{model} ({(int)response.StatusCode}): {shortBody}");
 
                 bool isServerOverloaded = response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable;
                 bool isQuotaExceeded = response.StatusCode == System.Net.HttpStatusCode.TooManyRequests;
                 bool isModelUnavailable = response.StatusCode == System.Net.HttpStatusCode.NotFound;
 
                 if (isModelUnavailable || isQuotaExceeded)
-                    break; // move straight to the next model - retrying here won't help
+                    break; // retrying the same model won't help
 
                 if (isServerOverloaded && attempt < maxAttemptsPerModel)
                 {
@@ -204,21 +232,32 @@ public class GeminiService : IGeminiService
                     continue;
                 }
 
-                break; // non-transient error or retries exhausted - move to the next model
+                break; // non-transient error or retries exhausted
             }
         }
 
+        _logger.LogError("All Gemini models failed");
         throw new InvalidOperationException(
             $"All Gemini models failed. Details: {string.Join(" | ", errors)}");
     }
-    private static string ExtractTextFromResponse(string raw)
+    private string ExtractTextFromResponse(string raw)
     {
-        using var doc = JsonDocument.Parse(raw);
-        return doc.RootElement
-            .GetProperty("candidates")[0]
-            .GetProperty("content")
-            .GetProperty("parts")[0]
-            .GetProperty("text")
-            .GetString() ?? "{}";
+        try
+        {
+            using var doc = JsonDocument.Parse(raw);
+            return doc.RootElement
+                .GetProperty("candidates")[0]
+                .GetProperty("content")
+                .GetProperty("parts")[0]
+                .GetProperty("text")
+                .GetString() ?? "{}";
+        }
+        catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException
+                                       or ArgumentOutOfRangeException or JsonException)
+        {
+            var shortRaw = raw.Length > 500 ? raw[..500] : raw;
+            _logger.LogError(ex, "Unexpected Gemini response shape: {Raw}", shortRaw);
+            throw new InvalidOperationException("Gemini returned an unexpected response.", ex);
+        }
     }
 }

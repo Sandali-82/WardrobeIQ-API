@@ -1,6 +1,6 @@
-﻿using System.Security.Claims;
-using Microsoft.AspNetCore.Authorization;
+﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using System.Security.Claims;
 using WardrobeApi.DTOs;
 using WardrobeApi.Repositories;
 using WardrobeApi.Services;
@@ -14,11 +14,13 @@ public class ProfileController : ControllerBase
 {
     private readonly IUserRepository _users;
     private readonly IGeminiService _gemini;
+    private readonly ILogger<ProfileController> _logger;
 
-    public ProfileController(IUserRepository users, IGeminiService gemini)
+    public ProfileController(IUserRepository users, IGeminiService gemini, ILogger<ProfileController> logger)
     {
         _users = users;
         _gemini = gemini;
+        _logger = logger;
     }
 
     private string CurrentUserId =>
@@ -101,6 +103,7 @@ public class ProfileController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogError(ex, "Skin undertone analysis failed");
             return StatusCode(502, new { message = "Couldn't analyze the photo right now.", detail = ex.Message });
         }
     }
@@ -138,6 +141,7 @@ public class ProfileController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
+            _logger.LogError(ex, "Styling guide generation failed");
             return StatusCode(502, new { message = "Couldn't build a styling guide right now.", detail = ex.Message });
         }
     }
