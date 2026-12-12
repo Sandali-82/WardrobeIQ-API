@@ -169,10 +169,14 @@ public class GeminiService : IGeminiService
         return apiKey;
     }
 
-    // Tries each model in ModelFallbackChain in order. Only 503 (server
-    // overloaded) gets a same-model retry - 404 (model not found) and 429
-    // (quota exceeded) move straight to the next model, since retrying the
-    // same model won't help in either case.
+    // Per-model time limit. A model that is slow to answer is abandoned so the
+    // next one in the chain gets a chance, instead of making the user wait.
+    private static readonly TimeSpan PerModelTimeout = TimeSpan.FromSeconds(40);
+
+    // Tries each model in ModelFallbackChain in order and returns the first
+    // successful response. Any failure (503 overloaded, 429 quota, 404 missing
+    // model, timeout, network error) moves straight to the next model, because
+    // retrying the same model usually hits the same problem.
     private async Task<string> SendGeminiRequestAsync(string apiKey, object requestBody)
     {
         var jsonBody = JsonSerializer.Serialize(requestBody);
@@ -186,27 +190,18 @@ public class GeminiService : IGeminiService
             // shows up in request URL logs.
             var url = $"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent";
 
-            const int maxAttemptsPerModel = 2;
-            for (int attempt = 1; attempt <= maxAttemptsPerModel; attempt++)
-            {
-                HttpResponseMessage response;
-                try
-                {
-                    using var request = new HttpRequestMessage(HttpMethod.Post, url)
-                    {
-                        Content = new StringContent(jsonBody, Encoding.UTF8, "application/json")
-                    };
-                    request.Headers.Add("x-goog-api-key", apiKey);
-                    response = await _http.SendAsync(request);
-                }
-                catch (HttpRequestException ex)
-                {
-                    _logger.LogWarning(ex, "Gemini model {Model} request failed (network error)", model);
-                    errors.Add($"{model} (network error): {ex.Message}");
-                    break; // move to the next model
-                }
+            using var cts = new CancellationTokenSource(PerModelTimeout);
 
-                var raw = await response.Content.ReadAsStringAsync();
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Post, url)
+                {
+                    Content = new StringContent(jsonBody, Encoding.UTF8, "application/json")
+                };
+                request.Headers.Add("x-goog-api-key", apiKey);
+
+                using var response = await _http.SendAsync(request, cts.Token);
+                var raw = await response.Content.ReadAsStringAsync(cts.Token);
 
                 if (response.IsSuccessStatusCode)
                 {
@@ -215,24 +210,20 @@ public class GeminiService : IGeminiService
                 }
 
                 var shortBody = raw.Length > 500 ? raw[..500] : raw;
-                _logger.LogWarning("Gemini model {Model} returned {Status} (attempt {Attempt}): {Body}",
-                    model, (int)response.StatusCode, attempt, shortBody);
+                _logger.LogWarning("Gemini model {Model} returned {Status}: {Body}",
+                    model, (int)response.StatusCode, shortBody);
                 errors.Add($"{model} ({(int)response.StatusCode}): {shortBody}");
-
-                bool isServerOverloaded = response.StatusCode == System.Net.HttpStatusCode.ServiceUnavailable;
-                bool isQuotaExceeded = response.StatusCode == System.Net.HttpStatusCode.TooManyRequests;
-                bool isModelUnavailable = response.StatusCode == System.Net.HttpStatusCode.NotFound;
-
-                if (isModelUnavailable || isQuotaExceeded)
-                    break; // retrying the same model won't help
-
-                if (isServerOverloaded && attempt < maxAttemptsPerModel)
-                {
-                    await Task.Delay(1000 * attempt);
-                    continue;
-                }
-
-                break; // non-transient error or retries exhausted
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogWarning("Gemini model {Model} timed out after {Seconds}s",
+                    model, PerModelTimeout.TotalSeconds);
+                errors.Add($"{model} (timeout after {PerModelTimeout.TotalSeconds}s)");
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogWarning(ex, "Gemini model {Model} request failed (network error)", model);
+                errors.Add($"{model} (network error): {ex.Message}");
             }
         }
 
