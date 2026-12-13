@@ -1,4 +1,5 @@
-﻿using System.Net.Http.Headers;
+﻿using System.Net;
+using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 
@@ -7,6 +8,7 @@ namespace WardrobeApi.Services;
 public interface IEmailService
 {
     Task SendConfirmationEmailAsync(string toEmail, string confirmLink);
+    Task SendPasswordResetEmailAsync(string toEmail, string resetLink);
 }
 
 // Uses Brevo's transactional email HTTP API (https://api.brevo.com) instead
@@ -24,12 +26,8 @@ public class EmailService : IEmailService
         _httpClient = httpClient;
     }
 
-    public async Task SendConfirmationEmailAsync(string toEmail, string confirmLink)
+    public Task SendConfirmationEmailAsync(string toEmail, string confirmLink)
     {
-        var senderName = _config["EmailSettings:SenderName"] ?? "WardrobeIQ";
-        var senderEmail = _config["EmailSettings:SenderEmail"];
-        var apiKey = _config["EmailSettings:BrevoApiKey"];
-
         var htmlContent = $@"
             <div style='font-family: sans-serif; max-width: 480px; margin: 0 auto;'>
                 <h2 style='color: #D4AF6A;'>Welcome to WardrobeIQ</h2>
@@ -44,11 +42,42 @@ public class EmailService : IEmailService
                 </p>
             </div>";
 
+        return SendAsync(toEmail, "Confirm your WardrobeIQ account", htmlContent);
+    }
+
+    public Task SendPasswordResetEmailAsync(string toEmail, string resetLink)
+    {
+        var safeLink = WebUtility.HtmlEncode(resetLink);
+
+        var htmlContent = $@"
+            <div style='font-family: sans-serif; max-width: 480px; margin: 0 auto;'>
+                <h2 style='color: #D4AF6A;'>Reset your WardrobeIQ password</h2>
+                <p>We received a request to reset your password. Tap the button below to choose a new one.
+                   This link expires in 30 minutes.</p>
+                <a href='{safeLink}'
+                   style='display: inline-block; padding: 12px 24px; background: #D4AF6A;
+                          color: #1A1418; text-decoration: none; border-radius: 8px; font-weight: bold;'>
+                    Reset Password
+                </a>
+                <p style='color: #888; font-size: 13px; margin-top: 24px;'>
+                    If you didn't request this, you can safely ignore this email - your password won't change.
+                </p>
+            </div>";
+
+        return SendAsync(toEmail, "Reset your WardrobeIQ password", htmlContent);
+    }
+
+    private async Task SendAsync(string toEmail, string subject, string htmlContent)
+    {
+        var senderName = _config["EmailSettings:SenderName"] ?? "WardrobeIQ";
+        var senderEmail = _config["EmailSettings:SenderEmail"];
+        var apiKey = _config["EmailSettings:BrevoApiKey"];
+
         var payload = new
         {
             sender = new { name = senderName, email = senderEmail },
             to = new[] { new { email = toEmail } },
-            subject = "Confirm your WardrobeIQ account",
+            subject,
             htmlContent
         };
 

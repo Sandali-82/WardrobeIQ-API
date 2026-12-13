@@ -66,6 +66,25 @@ public class UserRepository : IUserRepository
         return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
     }
 
+    public Task SetPasswordResetTokenAsync(string userId, string tokenHash, DateTime expiresAtUtc)
+    {
+        var update = Builders<User>.Update
+            .Set(u => u.PasswordResetTokenHash, tokenHash)
+            .Set(u => u.PasswordResetExpiresAt, expiresAtUtc);
+
+        return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
+    }
+
+    public Task ResetPasswordAsync(string userId, string newPasswordHash)
+    {
+        var update = Builders<User>.Update
+            .Set(u => u.PasswordHash, newPasswordHash)
+            .Set(u => u.PasswordResetTokenHash, (string?)null)
+            .Set(u => u.PasswordResetExpiresAt, (DateTime?)null);
+
+        return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
+    }
+
     public Task UpdateFaceShapeAsync(string userId, string shape)
     {
         var update = Builders<User>.Update.Set(u => u.FaceShape, shape);

@@ -145,6 +145,109 @@ public class AuthController : ControllerBase
         return Ok(new AuthResponse(token, user.Id, user.Name, user.Email));
     }
 
+    // ---------- Forgot / reset password ----------
+
+    private static readonly TimeSpan PasswordResetLifetime = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan PasswordResetCooldown = TimeSpan.FromMinutes(1);
+
+    // POST /api/auth/forgot-password - always answers 200 with the same
+    // message, so the response never reveals whether an email is registered.
+    [HttpPost("forgot-password")]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordRequest request)
+    {
+        const string genericMessage =
+            "If an account with that email exists, a password reset link has been sent.";
+
+        if (string.IsNullOrWhiteSpace(request.Email))
+            return BadRequest(new { message = "Email is required." });
+
+        var user = await _users.GetByEmailAsync(request.Email.Trim());
+        if (user == null || !user.EmailConfirmed)
+            return Ok(new { message = genericMessage });
+
+        // Skip if a reset email was already issued in the last minute, so the
+        // endpoint can't be used to flood someone's inbox or the email quota.
+        if (user.PasswordResetExpiresAt.HasValue)
+        {
+            var issuedAt = user.PasswordResetExpiresAt.Value - PasswordResetLifetime;
+            if (issuedAt > DateTime.UtcNow - PasswordResetCooldown)
+                return Ok(new { message = genericMessage });
+        }
+
+        var token = PasswordResetToken.Generate();
+        await _users.SetPasswordResetTokenAsync(
+            user.Id, PasswordResetToken.Hash(token), DateTime.UtcNow.Add(PasswordResetLifetime));
+
+        var resetLink = $"{Request.Scheme}://{Request.Host}/api/auth/reset-password-redirect" +
+                        $"?email={Uri.EscapeDataString(user.Email)}&token={token}";
+
+        try
+        {
+            await _emailService.SendPasswordResetEmailAsync(user.Email, resetLink);
+        }
+        catch (Exception ex)
+        {
+            // Same policy as registration: keep the response generic, but log
+            // the failure so a real email problem doesn't go silent.
+            Console.WriteLine($"[EMAIL SEND FAILED] {ex.GetType().Name}: {ex.Message}");
+        }
+
+        return Ok(new { message = genericMessage });
+    }
+
+    // GET /api/auth/reset-password-redirect - opened from the email (a real
+    // https link, clickable from Gmail). It does not validate anything; it
+    // only hands the email and token over to the app via the wardrobeiq://
+    // scheme. The token is checked when the new password is submitted.
+    [HttpGet("reset-password-redirect")]
+    public IActionResult ResetPasswordRedirect([FromQuery] string? email, [FromQuery] string? token)
+    {
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(token))
+        {
+            return Content(BuildResultHtml(
+                success: false,
+                heading: "Link invalid",
+                message: "This password reset link is not valid. Please request a new one."
+            ), "text/html");
+        }
+
+        var appLink = $"wardrobeiq://reset-password?email={Uri.EscapeDataString(email)}" +
+                      $"&token={Uri.EscapeDataString(token)}";
+
+        return Content(BuildResultHtml(
+            success: true,
+            heading: "Reset your password",
+            message: "Opening WardrobeIQ...",
+            appLink: appLink
+        ), "text/html");
+    }
+
+    // POST /api/auth/reset-password
+    [HttpPost("reset-password")]
+    public async Task<IActionResult> ResetPassword(ResetPasswordRequest request)
+    {
+        const string invalidMessage = "This password reset link is invalid or has expired.";
+
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 6)
+            return BadRequest(new { message = "New password must be at least 6 characters." });
+
+        if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Token))
+            return BadRequest(new { message = invalidMessage });
+
+        var user = await _users.GetByEmailAsync(request.Email.Trim());
+        if (user == null ||
+            user.PasswordResetExpiresAt == null ||
+            user.PasswordResetExpiresAt < DateTime.UtcNow ||
+            !PasswordResetToken.Matches(request.Token, user.PasswordResetTokenHash))
+        {
+            return BadRequest(new { message = invalidMessage });
+        }
+
+        await _users.ResetPasswordAsync(user.Id, BCrypt.Net.BCrypt.HashPassword(request.NewPassword));
+
+        return NoContent();
+    }
+
     // ---------- Profile edit ----------
 
     // PATCH /api/auth/profile - partial update: send only the field(s) you
