@@ -19,6 +19,11 @@ public interface IUserRepository
     Task UpdateProfileAsync(string userId, string? name, string? email);
     Task UpdatePasswordHashAsync(string userId, string newPasswordHash);
 
+    Task SetPasswordResetTokenAsync(string userId, string tokenHash, DateTime expiresAtUtc);
+
+    // Sets the new password hash and clears the reset token in one update.
+    Task ResetPasswordAsync(string userId, string newPasswordHash);
+
     Task UpdateFaceShapeAsync(string userId, string shape);
     Task UpdateBodyShapeAsync(string userId, string shape);
     Task UpdateSkinUndertoneAsync(string userId, string undertone);

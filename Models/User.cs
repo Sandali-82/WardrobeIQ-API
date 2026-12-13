@@ -27,4 +27,9 @@ public class User
     public string? EmailConfirmationToken { get; set; }
 
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
+
+    // Password reset - only the SHA-256 hash of the emailed token is stored.
+    // Both fields are cleared once the password has been reset.
+    public string? PasswordResetTokenHash { get; set; }
+    public DateTime? PasswordResetExpiresAt { get; set; }
 }

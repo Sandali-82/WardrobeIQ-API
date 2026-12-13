@@ -9,6 +9,10 @@ public class FakeEmailService : IEmailService
 {
     public List<(string ToEmail, string ConfirmLink)> SentEmails { get; } = new();
 
+    // Every password reset email the controller asked to send. Tests read the
+    // token out of the link to complete the reset flow.
+    public List<(string ToEmail, string ResetLink)> SentResetEmails { get; } = new();
+
     // When true, every call throws - simulates the email provider being down.
     // Always reset this in a finally block, because the fake is shared by
     // every test in the same test class.
@@ -20,6 +24,15 @@ public class FakeEmailService : IEmailService
             throw new InvalidOperationException("Simulated email provider failure.");
 
         SentEmails.Add((toEmail, confirmLink));
+        return Task.CompletedTask;
+    }
+
+    public Task SendPasswordResetEmailAsync(string toEmail, string resetLink)
+    {
+        if (ThrowOnSend)
+            throw new InvalidOperationException("Simulated email provider failure.");
+
+        SentResetEmails.Add((toEmail, resetLink));
         return Task.CompletedTask;
     }
 }
