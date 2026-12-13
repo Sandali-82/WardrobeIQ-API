@@ -225,4 +225,220 @@ public class AuthControllerUnitTests
         result.Should().BeOfType<NoContentResult>();
         _usersMock.Verify(r => r.UpdatePasswordHashAsync("1", It.IsAny<string>()), Times.Once);
     }
+
+    // ---------- Forgot / reset password ----------
+
+    private static User ConfirmedUser(string? resetToken = null, DateTime? resetExpiresAt = null) => new()
+    {
+        Id = "1",
+        Name = "Test User",
+        Email = "user@example.com",
+        PasswordHash = "h",
+        EmailConfirmed = true,
+        PasswordResetTokenHash = resetToken == null ? null : PasswordResetToken.Hash(resetToken),
+        PasswordResetExpiresAt = resetExpiresAt
+    };
+
+    [Fact]
+    public async Task ForgotPassword_WithBlankEmail_ReturnsBadRequest()
+    {
+        var controller = CreateController();
+
+        var result = await controller.ForgotPassword(new ForgotPasswordRequest(Email: "  "));
+
+        result.Should().BeOfType<BadRequestObjectResult>();
+    }
+
+    [Fact]
+    public async Task ForgotPassword_WithUnknownEmail_ReturnsOkAndSendsNothing()
+    {
+        _usersMock.Setup(r => r.GetByEmailAsync("nobody@example.com")).ReturnsAsync((User?)null);
+        var controller = CreateController();
+
+        var result = await controller.ForgotPassword(new ForgotPasswordRequest(Email: "nobody@example.com"));
+
+        result.Should().BeOfType<OkObjectResult>();
+        _usersMock.Verify(r => r.SetPasswordResetTokenAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<DateTime>()), Times.Never);
+        _emailMock.Verify(e => e.SendPasswordResetEmailAsync(
+            It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_WithUnconfirmedUser_ReturnsOkAndSendsNothing()
+    {
+        var user = ConfirmedUser();
+        user.EmailConfirmed = false;
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com")).ReturnsAsync(user);
+        var controller = CreateController();
+
+        var result = await controller.ForgotPassword(new ForgotPasswordRequest(Email: "user@example.com"));
+
+        result.Should().BeOfType<OkObjectResult>();
+        _emailMock.Verify(e => e.SendPasswordResetEmailAsync(
+            It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_WithConfirmedUser_StoresOnlyTheHashAndEmailsTheRawToken()
+    {
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com")).ReturnsAsync(ConfirmedUser());
+
+        string? storedHash = null;
+        DateTime? storedExpiry = null;
+        string? sentLink = null;
+
+        _usersMock.Setup(r => r.SetPasswordResetTokenAsync("1", It.IsAny<string>(), It.IsAny<DateTime>()))
+            .Callback<string, string, DateTime>((_, hash, expires) =>
+            {
+                storedHash = hash;
+                storedExpiry = expires;
+            })
+            .Returns(Task.CompletedTask);
+        _emailMock.Setup(e => e.SendPasswordResetEmailAsync("user@example.com", It.IsAny<string>()))
+            .Callback<string, string>((_, link) => sentLink = link)
+            .Returns(Task.CompletedTask);
+
+        var controller = CreateController();
+        controller.Request.Scheme = "https";
+        controller.Request.Host = new HostString("api.example.com");
+
+        var result = await controller.ForgotPassword(new ForgotPasswordRequest(Email: "user@example.com"));
+
+        result.Should().BeOfType<OkObjectResult>();
+        sentLink.Should().NotBeNull();
+
+        var token = System.Web.HttpUtility.ParseQueryString(new Uri(sentLink!).Query)["token"];
+        token.Should().NotBeNullOrWhiteSpace();
+        storedHash.Should().NotBe(token, "the raw token must never be stored");
+        storedHash.Should().Be(PasswordResetToken.Hash(token!));
+        storedExpiry!.Value.Should().BeCloseTo(DateTime.UtcNow.AddMinutes(30), TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task ForgotPassword_WhenAResetWasJustIssued_DoesNotSendAnotherEmail()
+    {
+        // Expiry 30 minutes from now means the previous token was issued just now.
+        var user = ConfirmedUser("old-token", DateTime.UtcNow.AddMinutes(30));
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com")).ReturnsAsync(user);
+        var controller = CreateController();
+
+        var result = await controller.ForgotPassword(new ForgotPasswordRequest(Email: "user@example.com"));
+
+        result.Should().BeOfType<OkObjectResult>();
+        _emailMock.Verify(e => e.SendPasswordResetEmailAsync(
+            It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_WhenThePreviousResetIsOlderThanTheCooldown_SendsANewEmail()
+    {
+        // Expiry 10 minutes from now means the previous token was issued 20 minutes ago.
+        var user = ConfirmedUser("old-token", DateTime.UtcNow.AddMinutes(10));
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com")).ReturnsAsync(user);
+        var controller = CreateController();
+
+        await controller.ForgotPassword(new ForgotPasswordRequest(Email: "user@example.com"));
+
+        _emailMock.Verify(e => e.SendPasswordResetEmailAsync("user@example.com", It.IsAny<string>()), Times.Once);
+    }
+
+    [Fact]
+    public async Task ForgotPassword_WhenEmailSendThrows_StillReturnsOk()
+    {
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com")).ReturnsAsync(ConfirmedUser());
+        _emailMock.Setup(e => e.SendPasswordResetEmailAsync(It.IsAny<string>(), It.IsAny<string>()))
+            .ThrowsAsync(new Exception("Provider down"));
+        var controller = CreateController();
+
+        var result = await controller.ForgotPassword(new ForgotPasswordRequest(Email: "user@example.com"));
+
+        result.Should().BeOfType<OkObjectResult>();
+    }
+
+    [Fact]
+    public async Task ResetPassword_WithTooShortPassword_ReturnsBadRequest()
+    {
+        var controller = CreateController();
+
+        var result = await controller.ResetPassword(
+            new ResetPasswordRequest(Email: "user@example.com", Token: "token", NewPassword: "short"));
+
+        result.Should().BeOfType<BadRequestObjectResult>();
+        _usersMock.Verify(r => r.ResetPasswordAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ResetPassword_WithUnknownEmail_ReturnsBadRequest()
+    {
+        _usersMock.Setup(r => r.GetByEmailAsync("nobody@example.com")).ReturnsAsync((User?)null);
+        var controller = CreateController();
+
+        var result = await controller.ResetPassword(
+            new ResetPasswordRequest(Email: "nobody@example.com", Token: "token", NewPassword: "new-password-123"));
+
+        result.Should().BeOfType<BadRequestObjectResult>();
+    }
+
+    [Fact]
+    public async Task ResetPassword_WhenNoResetWasRequested_ReturnsBadRequest()
+    {
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com")).ReturnsAsync(ConfirmedUser());
+        var controller = CreateController();
+
+        var result = await controller.ResetPassword(
+            new ResetPasswordRequest(Email: "user@example.com", Token: "token", NewPassword: "new-password-123"));
+
+        result.Should().BeOfType<BadRequestObjectResult>();
+        _usersMock.Verify(r => r.ResetPasswordAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ResetPassword_WithWrongToken_ReturnsBadRequestAndDoesNotReset()
+    {
+        var user = ConfirmedUser("valid-token", DateTime.UtcNow.AddMinutes(10));
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com")).ReturnsAsync(user);
+        var controller = CreateController();
+
+        var result = await controller.ResetPassword(
+            new ResetPasswordRequest(Email: "user@example.com", Token: "other-token", NewPassword: "new-password-123"));
+
+        result.Should().BeOfType<BadRequestObjectResult>();
+        _usersMock.Verify(r => r.ResetPasswordAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ResetPassword_WithExpiredToken_ReturnsBadRequestAndDoesNotReset()
+    {
+        var user = ConfirmedUser("valid-token", DateTime.UtcNow.AddMinutes(-1));
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com")).ReturnsAsync(user);
+        var controller = CreateController();
+
+        var result = await controller.ResetPassword(
+            new ResetPasswordRequest(Email: "user@example.com", Token: "valid-token", NewPassword: "new-password-123"));
+
+        result.Should().BeOfType<BadRequestObjectResult>();
+        _usersMock.Verify(r => r.ResetPasswordAsync(It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+    }
+
+    [Fact]
+    public async Task ResetPassword_WithValidToken_SavesAHashedPasswordAndReturnsNoContent()
+    {
+        var user = ConfirmedUser("valid-token", DateTime.UtcNow.AddMinutes(10));
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com")).ReturnsAsync(user);
+
+        string? savedHash = null;
+        _usersMock.Setup(r => r.ResetPasswordAsync("1", It.IsAny<string>()))
+            .Callback<string, string>((_, hash) => savedHash = hash)
+            .Returns(Task.CompletedTask);
+        var controller = CreateController();
+
+        var result = await controller.ResetPassword(
+            new ResetPasswordRequest(Email: "user@example.com", Token: "valid-token", NewPassword: "new-password-123"));
+
+        result.Should().BeOfType<NoContentResult>();
+        savedHash.Should().NotBeNull();
+        savedHash.Should().NotBe("new-password-123", "the password must be stored hashed");
+        BCrypt.Net.BCrypt.Verify("new-password-123", savedHash).Should().BeTrue();
+    }
 }
