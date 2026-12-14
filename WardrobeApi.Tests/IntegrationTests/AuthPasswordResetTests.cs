@@ -278,4 +278,56 @@ public class AuthPasswordResetTests : IClassFixture<CustomWebApplicationFactory>
 
         body.Should().NotContain("<script>alert");
     }
+
+    [Fact]
+    public async Task ResetPasswordRedirect_AfterThePasswordWasReset_ShowsAnInvalidLinkPage()
+    {
+        var email = await CreateConfirmedUserAsync();
+        await ForgotAsync(email);
+        var link = LatestResetLink(email);
+        await ResetAsync(email, LatestResetToken(email), NewPassword);
+
+        var response = await _client.GetAsync(new Uri(link).PathAndQuery);
+        var body = await response.Content.ReadAsStringAsync();
+
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+        body.Should().Contain("Link invalid or expired");
+        body.Should().NotContain("wardrobeiq://");
+    }
+
+    [Fact]
+    public async Task ResetPasswordRedirect_WithAWrongToken_ShowsAnInvalidLinkPage()
+    {
+        var email = await CreateConfirmedUserAsync();
+        await ForgotAsync(email);
+
+        var response = await _client.GetAsync(
+            $"/api/auth/reset-password-redirect?email={Uri.EscapeDataString(email)}&token=not-the-real-token");
+        var body = await response.Content.ReadAsStringAsync();
+
+        body.Should().Contain("Link invalid or expired");
+        body.Should().NotContain("wardrobeiq://");
+    }
+
+    [Fact]
+    public async Task ResetPasswordRedirect_WithAnExpiredToken_ShowsAnInvalidLinkPage()
+    {
+        var email = await CreateConfirmedUserAsync();
+        const string token = "known-test-token";
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var users = scope.ServiceProvider.GetRequiredService<IUserRepository>();
+            var user = await users.GetByEmailAsync(email);
+            await users.SetPasswordResetTokenAsync(
+                user!.Id, PasswordResetToken.Hash(token), DateTime.UtcNow.AddMinutes(-1));
+        }
+
+        var response = await _client.GetAsync(
+            $"/api/auth/reset-password-redirect?email={Uri.EscapeDataString(email)}&token={token}");
+        var body = await response.Content.ReadAsStringAsync();
+
+        body.Should().Contain("Link invalid or expired");
+        body.Should().NotContain("wardrobeiq://");
+    }
 }

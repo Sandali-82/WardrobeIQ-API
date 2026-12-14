@@ -196,18 +196,35 @@ public class AuthController : ControllerBase
     }
 
     // GET /api/auth/reset-password-redirect - opened from the email (a real
-    // https link, clickable from Gmail). It does not validate anything; it
-    // only hands the email and token over to the app via the wardrobeiq://
-    // scheme. The token is checked when the new password is submitted.
+    // https link, clickable from Gmail). It checks that the link is still
+    // usable (without consuming it) and then hands the email and token over
+    // to the app via the wardrobeiq:// scheme. The token is checked again,
+    // and consumed, when the new password is submitted.
     [HttpGet("reset-password-redirect")]
-    public IActionResult ResetPasswordRedirect([FromQuery] string? email, [FromQuery] string? token)
+    public async Task<IActionResult> ResetPasswordRedirect([FromQuery] string? email, [FromQuery] string? token)
     {
+        const string invalidHeading = "Link invalid or expired";
+        const string invalidMessage = "This password reset link is no longer valid. Please request a new one.";
+
         if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(token))
         {
             return Content(BuildResultHtml(
                 success: false,
-                heading: "Link invalid",
-                message: "This password reset link is not valid. Please request a new one."
+                heading: invalidHeading,
+                message: invalidMessage
+            ), "text/html");
+        }
+
+        var user = await _users.GetByEmailAsync(email.Trim());
+        if (user == null ||
+            user.PasswordResetExpiresAt == null ||
+            user.PasswordResetExpiresAt < DateTime.UtcNow ||
+            !PasswordResetToken.Matches(token, user.PasswordResetTokenHash))
+        {
+            return Content(BuildResultHtml(
+                success: false,
+                heading: invalidHeading,
+                message: invalidMessage
             ), "text/html");
         }
 
