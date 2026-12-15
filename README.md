@@ -158,13 +158,12 @@ Every push and pull request runs `dotnet build` and `dotnet test` in GitHub Acti
 
 Run the whole suite from the repository root (the folder that contains the solution file):
 
-The project has **230 automated tests**, and all of them pass. Line coverage of the API code is **74.7%** and branch coverage is **74.6%** (measured with Coverlet and ReportGenerator). The tests need no database, API keys, or email provider: the integration tests start a temporary MongoDB instance with Mongo2Go, and the Gemini and email services are replaced with fakes.(measured with Coverlet and ReportGenerator; the HTML report is attached to every CI run).
-
 ```bash
 dotnet test
 ```
 
-The project has **NNN automated tests**, and all of them pass. The tests need no database, API keys, or email provider: the integration tests start a temporary MongoDB instance with Mongo2Go, and the Gemini and email services are replaced with fakes.
+The project has **254 automated tests**, and all of them pass. Line coverage of the API code is **91%** and branch coverage is **82%** (measured with Coverlet and ReportGenerator). The tests need no database, API keys, or email provider: the integration tests start a temporary MongoDB instance with Mongo2Go, and the Gemini and email services are replaced with fakes.(measured with Coverlet and ReportGenerator; the HTML report is attached to every CI run).
+
 
 ### Test structure
 
