@@ -171,7 +171,7 @@ public class GeminiService : IGeminiService
 
     // Per-model time limit. A model that is slow to answer is abandoned so the
     // next one in the chain gets a chance, instead of making the user wait.
-    private static readonly TimeSpan PerModelTimeout = TimeSpan.FromSeconds(40);
+    public TimeSpan PerModelTimeout { get; init; } = TimeSpan.FromSeconds(40);
 
     // Tries each model in ModelFallbackChain in order and returns the first
     // successful response. Any failure (503 overloaded, 429 quota, 404 missing
@@ -236,15 +236,23 @@ public class GeminiService : IGeminiService
         try
         {
             using var doc = JsonDocument.Parse(raw);
-            return doc.RootElement
-                .GetProperty("candidates")[0]
-                .GetProperty("content")
-                .GetProperty("parts")[0]
-                .GetProperty("text")
-                .GetString() ?? "{}";
+
+            if (!doc.RootElement.TryGetProperty("candidates", out var candidates)
+                || candidates.ValueKind != JsonValueKind.Array
+                || candidates.GetArrayLength() == 0)
+            {
+                throw new InvalidOperationException("Gemini returned no candidates.");
+            }
+
+            var parts = candidates[0].GetProperty("content").GetProperty("parts");
+            if (parts.GetArrayLength() == 0)
+                throw new InvalidOperationException("Gemini returned no content parts.");
+
+            return parts[0].GetProperty("text").GetString() ?? "{}";
         }
         catch (Exception ex) when (ex is KeyNotFoundException or InvalidOperationException
-                                       or ArgumentOutOfRangeException or JsonException)
+                                       or ArgumentOutOfRangeException or IndexOutOfRangeException
+                                       or JsonException)
         {
             var shortRaw = raw.Length > 500 ? raw[..500] : raw;
             _logger.LogError(ex, "Unexpected Gemini response shape: {Raw}", shortRaw);
