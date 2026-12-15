@@ -90,6 +90,26 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
 
+// A plain landing page so opening the API's address in a browser shows what
+// it is instead of a 404. It has no forms and does not ask for any input.
+app.MapGet("/", () => Results.Content(
+    """
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+      <meta charset="utf-8">
+      <meta name="viewport" content="width=device-width, initial-scale=1">
+      <title>WardrobeIQ API</title>
+    </head>
+    <body style="font-family: sans-serif; max-width: 480px; margin: 48px auto; padding: 0 16px;">
+      <h1>WardrobeIQ API</h1>
+      <p>This is the backend service for the WardrobeIQ mobile app, a virtual wardrobe
+         and outfit planner. It has no web interface; please use the mobile app.</p>
+    </body>
+    </html>
+    """,
+    "text/html"));
+
 app.Run();
 
 // Makes the implicit Program class from top-level statements accessible
