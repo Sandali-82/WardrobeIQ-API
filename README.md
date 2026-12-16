@@ -213,6 +213,40 @@ All six controllers are covered by both integration tests and isolated unit test
 
 All endpoints have also been tested manually with Postman, covering the full flow: auth → wardrobe CRUD → outfit/worn-log → AI suggestions → face/body shape → undertone analysis → styling guide. The email confirmation and password reset flows were also tried on a real Android device with the mobile app.
 
+
+## Screenshots
+
+### Authentication
+
+| Login Screen | Register Screen | Forgot Password |
+|:---:|:---:|:---:|
+| <img src="docs/screenshots/Login_screen.jpeg" width="180"> | <img src="docs/screenshots/Register_screen.jpeg" width="180"> | <img src="docs/screenshots/Forgot_password.jpeg" width="180"> |
+
+### AI-Powered Style Analysis
+
+| Face Shape Analysis | Body Shape Analysis |
+|:---:|:---:|
+| <img src="docs/screenshots/Face_shape_calculator.jpeg" width="180"> | <img src="docs/screenshots/Body_shape_calculator.jpeg" width="180"> |
+
+| Skin Undertone Analysis | My Style Profile |
+|:---:|:---:|
+| <img src="docs/screenshots/Skin_undertone_analyzer.jpeg" width="180"> | <img src="docs/screenshots/My_style_profile.jpeg" width="180"> |
+
+| Personalized Style Guide | AI Outfit Suggestions |
+|:---:|:---:|
+| <img src="docs/screenshots/AI_powered_style_guide.jpeg" width="180"> | <img src="docs/screenshots/AI_outfit_suggestion.jpeg" width="180"> |
+
+### Digital Wardrobe & Outfit Management
+
+| My Wardrobe | My Outfits |
+|:---:|:---:|
+| <img src="docs/screenshots/My_wardrobe_screen.jpeg" width="180"> | <img src="docs/screenshots/My_outfits.jpeg" width="180"> |
+
+| Selected Outfit | Outfit Calendar |
+|:---:|:---:|
+| <img src="docs/screenshots/My_outfit_selected.jpeg" width="180"> | <img src="docs/screenshots/Outfit_calendar.jpeg" width="180"> |
+
+
 ## Related Repositories
 
 - 📱 **Mobile app (Flutter):** [WardrobeIQ-App](https://github.com/Sandali-82/WardrobeIQ-App)
