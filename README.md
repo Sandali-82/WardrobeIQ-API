@@ -1,8 +1,19 @@
 ﻿# WardrobeIQ API
 
-![CI](https://github.com/Sandali-82/WardrobeIQ-API/actions/workflows/ci.yml/badge.svg)
+<p align="center">
+  <img src="assets/icon/app_icon.png" width="120" alt="WardrobeIQ app icon">
+</p>
 
-Backend for **WardrobeIQ — Dress with Intelligence**, an AI-powered personal styling application.
+<p align="center">
+  <strong>Dress with Intelligence</strong>
+  <br>
+  Backend API for an AI-powered personal styling application.
+</p>
+
+<p align="center">
+  <img src="https://github.com/Sandali-82/WardrobeIQ-API/actions/workflows/ci.yml/badge.svg" alt="CI">
+</p>
+
 
 ## Overview
 
