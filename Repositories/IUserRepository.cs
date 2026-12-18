@@ -27,4 +27,10 @@ public interface IUserRepository
     Task UpdateFaceShapeAsync(string userId, string shape);
     Task UpdateBodyShapeAsync(string userId, string shape);
     Task UpdateSkinUndertoneAsync(string userId, string undertone);
+
+    //Sets the pending email and one-time token for confirming the change.
+    Task SetPendingEmailChangeAsync(string userId,string pendingEmail,string tokenHash,DateTime expiresAtUtc);
+
+    //Sets the new email and clears the pending email and token in one update.
+    Task<bool> ConfirmEmailChangeAsync(string userId,string tokenHash,DateTime nowUtc);
 }

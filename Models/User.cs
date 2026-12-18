@@ -26,6 +26,11 @@ public class User
     public bool EmailConfirmed { get; set; } = false;
     public string? EmailConfirmationToken { get; set; }
 
+    // Email change verification
+    public string? PendingEmail { get; set; }
+    public string? EmailChangeTokenHash { get; set; }
+    public DateTime? EmailChangeTokenExpiresAt { get; set; }
+
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     // Password reset - only the SHA-256 hash of the emailed token is stored.

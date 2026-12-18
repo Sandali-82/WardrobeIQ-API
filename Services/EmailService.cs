@@ -1,6 +1,7 @@
 ﻿using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace WardrobeApi.Services;
@@ -9,6 +10,8 @@ public interface IEmailService
 {
     Task SendConfirmationEmailAsync(string toEmail, string confirmLink);
     Task SendPasswordResetEmailAsync(string toEmail, string resetLink);
+
+    Task SendEmailChangeConfirmationAsync(string toEmail,string confirmLink);
 }
 
 // Uses Brevo's transactional email HTTP API (https://api.brevo.com) instead
@@ -43,6 +46,31 @@ public class EmailService : IEmailService
             </div>";
 
         return SendAsync(toEmail, "Confirm your WardrobeIQ account", htmlContent);
+    }
+
+    public Task SendEmailChangeConfirmationAsync(
+    string toEmail,
+    string confirmLink)
+    {
+        var safeConfirmLink =
+            HtmlEncoder.Default.Encode(confirmLink);
+
+        var htmlContent = $@"
+        <html>
+        <body>
+            <h2>Confirm Your New Email Address</h2>
+            <p>You requested to change your WardrobeIQ email address.</p>
+            <p>Click the link below to confirm your new email:</p>
+            <a href=""{safeConfirmLink}"">Confirm Email Address</a>
+            <p>This link will expire in 30 minutes.</p>
+            <p>If you did not request this change, you can ignore this email.</p>
+        </body>
+        </html>";
+
+        return SendAsync(
+            toEmail,
+            "Confirm Your New WardrobeIQ Email Address",
+            htmlContent);
     }
 
     public Task SendPasswordResetEmailAsync(string toEmail, string resetLink)

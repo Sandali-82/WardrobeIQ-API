@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using System.Text;
 using WardrobeApi.Models;
@@ -82,6 +83,15 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 
 var app = builder.Build();
+
+// Ensure MongoDB indexes exist before accepting requests.
+using (var scope = app.Services.CreateScope())
+{
+    var mongoDbContext = scope.ServiceProvider
+        .GetRequiredService<MongoDbContext>();
+
+    await mongoDbContext.EnsureEmailIndexesAsync();
+}
 
 app.UseForwardedHeaders();
 
