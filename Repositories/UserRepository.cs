@@ -1,4 +1,5 @@
-﻿using MongoDB.Driver;
+﻿using MongoDB.Bson;
+using MongoDB.Driver;
 using WardrobeApi.Models;
 using WardrobeApi.Services;
 
@@ -16,14 +17,33 @@ public class UserRepository : IUserRepository
         _db = db;
     }
 
-    public Task<User?> GetByEmailAsync(string email) =>
-        _db.Users.Find(u => u.Email == email).FirstOrDefaultAsync()!;
+    public Task<User?> GetByEmailAsync(string email)
+    {
+        var filter = Builders<User>.Filter.Eq(
+            u => u.Email,
+            email.Trim());
+
+        var options = new FindOptions
+        {
+            Collation = new Collation(
+                "en",
+                strength: CollationStrength.Secondary)
+        };
+
+        return _db.Users
+            .Find(filter, options)
+            .FirstOrDefaultAsync()!;
+    }
 
     public Task<User?> GetByIdAsync(string id) =>
         _db.Users.Find(u => u.Id == id).FirstOrDefaultAsync()!;
 
-    public Task CreateAsync(User user) =>
-        _db.Users.InsertOneAsync(user);
+    public Task CreateAsync(User user)
+    {
+        user.Email = user.Email.Trim();
+
+        return _db.Users.InsertOneAsync(user);
+    }
 
     public Task ConfirmEmailAsync(string userId)
     {
@@ -34,14 +54,34 @@ public class UserRepository : IUserRepository
         return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
     }
 
-    public async Task<bool> EmailInUseByAnotherUserAsync(string email, string excludingUserId)
+
+
+    public async Task<bool> EmailInUseByAnotherUserAsync(
+        string email,
+        string excludingUserId)
     {
+        var normalizedEmail = email.Trim();
+
+        var filter = Builders<User>.Filter.And(
+            Builders<User>.Filter.Eq(u => u.Email, normalizedEmail),
+            Builders<User>.Filter.Ne(u => u.Id, excludingUserId)
+        );
+
+        var options = new FindOptions
+        {
+            Collation = new Collation(
+                "en",
+                strength: CollationStrength.Secondary)
+        };
+
         var existing = await _db.Users
-            .Find(u => u.Email == email && u.Id != excludingUserId)
+            .Find(filter, options)
             .FirstOrDefaultAsync();
 
         return existing != null;
     }
+
+
 
     public Task UpdateProfileAsync(string userId, string? name, string? email)
     {
@@ -101,5 +141,48 @@ public class UserRepository : IUserRepository
     {
         var update = Builders<User>.Update.Set(u => u.SkinUndertone, undertone);
         return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
+    }
+
+    public async Task SetPendingEmailChangeAsync(string userId,string pendingEmail,string tokenHash,DateTime expiresAtUtc)
+    {
+        var filter = Builders<User>.Filter.Eq(u => u.Id, userId);
+
+        var update = Builders<User>.Update
+            .Set(u => u.PendingEmail, pendingEmail)
+            .Set(u => u.EmailChangeTokenHash, tokenHash)
+            .Set(u => u.EmailChangeTokenExpiresAt, expiresAtUtc);
+
+        await _db.Users.UpdateOneAsync(filter, update);
+    }
+
+    public async Task<bool> ConfirmEmailChangeAsync(string userId,string tokenHash,DateTime nowUtc)
+    {
+        var filter = Builders<User>.Filter.And(
+            Builders<User>.Filter.Eq(u => u.Id, userId),
+            Builders<User>.Filter.Eq(u => u.EmailChangeTokenHash, tokenHash),
+            Builders<User>.Filter.Gt(u => u.EmailChangeTokenExpiresAt, nowUtc),
+            Builders<User>.Filter.Ne(u => u.PendingEmail, null)
+        );
+
+        var pipeline = new[]
+        {
+        new BsonDocument("$set", new BsonDocument
+        {
+            { "Email", "$PendingEmail" }
+        }),
+        new BsonDocument("$unset", new BsonArray
+        {
+            "PendingEmail",
+            "EmailChangeTokenHash",
+            "EmailChangeTokenExpiresAt"
+        })
+    };
+
+        var update = Builders<User>.Update.Pipeline(
+            PipelineDefinition<User, User>.Create(pipeline));
+
+        var result = await _db.Users.UpdateOneAsync(filter, update);
+
+        return result.ModifiedCount == 1;
     }
 }
