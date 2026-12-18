@@ -15,6 +15,8 @@ public class User
 
     public string PasswordHash { get; set; } = null!;
 
+    public int TokenVersion { get; set; } = 0;
+
     // Set once the user runs the face-shape calculator; reused on every
     // future suggestion request so they don't have to re-enter measurements.
     public string? FaceShape { get; set; }
