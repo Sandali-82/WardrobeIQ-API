@@ -100,10 +100,23 @@ public class UserRepository : IUserRepository
         return _db.Users.UpdateOneAsync(u => u.Id == userId, combined);
     }
 
-    public Task UpdatePasswordHashAsync(string userId, string newPasswordHash)
+    public Task<User?> UpdatePasswordHashAsync(
+    string userId,
+    string newPasswordHash)
     {
-        var update = Builders<User>.Update.Set(u => u.PasswordHash, newPasswordHash);
-        return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
+        var update = Builders<User>.Update
+            .Set(u => u.PasswordHash, newPasswordHash)
+            .Inc(u => u.TokenVersion, 1);
+
+        var options = new FindOneAndUpdateOptions<User>
+        {
+            ReturnDocument = ReturnDocument.After
+        };
+
+        return _db.Users.FindOneAndUpdateAsync(
+            u => u.Id == userId,
+            update,
+            options);
     }
 
     public Task SetPasswordResetTokenAsync(string userId, string tokenHash, DateTime expiresAtUtc)
@@ -115,14 +128,19 @@ public class UserRepository : IUserRepository
         return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
     }
 
-    public Task ResetPasswordAsync(string userId, string newPasswordHash)
+    public Task ResetPasswordAsync(
+    string userId,
+    string newPasswordHash)
     {
         var update = Builders<User>.Update
             .Set(u => u.PasswordHash, newPasswordHash)
             .Set(u => u.PasswordResetTokenHash, (string?)null)
-            .Set(u => u.PasswordResetExpiresAt, (DateTime?)null);
+            .Set(u => u.PasswordResetExpiresAt, (DateTime?)null)
+            .Inc(u => u.TokenVersion, 1);
 
-        return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
+        return _db.Users.UpdateOneAsync(
+            u => u.Id == userId,
+            update);
     }
 
     public Task UpdateFaceShapeAsync(string userId, string shape)
@@ -155,7 +173,10 @@ public class UserRepository : IUserRepository
         await _db.Users.UpdateOneAsync(filter, update);
     }
 
-    public async Task<bool> ConfirmEmailChangeAsync(string userId,string tokenHash,DateTime nowUtc)
+    public async Task<bool> ConfirmEmailChangeAsync(
+    string userId,
+    string tokenHash,
+    DateTime nowUtc)
     {
         var filter = Builders<User>.Filter.And(
             Builders<User>.Filter.Eq(u => u.Id, userId),
@@ -168,7 +189,19 @@ public class UserRepository : IUserRepository
         {
         new BsonDocument("$set", new BsonDocument
         {
-            { "Email", "$PendingEmail" }
+            { "Email", "$PendingEmail" },
+            {
+                "TokenVersion",
+                new BsonDocument("$add", new BsonArray
+                {
+                    new BsonDocument("$ifNull", new BsonArray
+                    {
+                        "$TokenVersion",
+                        0
+                    }),
+                    1
+                })
+            }
         }),
         new BsonDocument("$unset", new BsonArray
         {

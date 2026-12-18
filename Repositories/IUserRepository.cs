@@ -17,7 +17,7 @@ public interface IUserRepository
     Task<bool> EmailInUseByAnotherUserAsync(string email, string excludingUserId);
 
     Task UpdateProfileAsync(string userId, string? name, string? email);
-    Task UpdatePasswordHashAsync(string userId, string newPasswordHash);
+    Task<User?> UpdatePasswordHashAsync(string userId, string newPasswordHash);
 
     Task SetPasswordResetTokenAsync(string userId, string tokenHash, DateTime expiresAtUtc);
 

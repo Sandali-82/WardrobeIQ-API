@@ -633,7 +633,7 @@ public class AuthController : ControllerBase
     [Authorize]
     [HttpPut("change-password")]
     public async Task<IActionResult> ChangePassword(
-        ChangePasswordRequest request)
+    ChangePasswordRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.NewPassword) ||
             request.NewPassword.Length < 6)
@@ -659,10 +659,22 @@ public class AuthController : ControllerBase
             });
         }
 
-        var newHash = BCrypt.Net.BCrypt.HashPassword(request.NewPassword);
+        var newHash = BCrypt.Net.BCrypt.HashPassword(
+            request.NewPassword);
 
-        await _users.UpdatePasswordHashAsync(CurrentUserId, newHash);
+        var updatedUser = await _users.UpdatePasswordHashAsync(
+            CurrentUserId,
+            newHash);
 
-        return NoContent();
+        if (updatedUser == null)
+            return NotFound();
+
+        var newToken = _jwt.GenerateToken(updatedUser);
+
+        return Ok(new AuthResponse(
+            newToken,
+            updatedUser.Id,
+            updatedUser.Name,
+            updatedUser.Email));
     }
 }

@@ -212,18 +212,82 @@ public class AuthControllerUnitTests
     }
 
     [Fact]
-    public async Task ChangePassword_WithCorrectCurrentPassword_UpdatesHashAndReturnsNoContent()
+    public async Task ChangePassword_WithCorrectCurrentPassword_UpdatesHashAndReturnsNewToken()
     {
         var hash = BCrypt.Net.BCrypt.HashPassword("current-password");
-        var user = new User { Id = "1", Name = "X", Email = "user@example.com", PasswordHash = hash };
-        _usersMock.Setup(r => r.GetByIdAsync("1")).ReturnsAsync(user);
+
+        var user = new User
+        {
+            Id = "1",
+            Name = "X",
+            Email = "user@example.com",
+            PasswordHash = hash,
+            TokenVersion = 0
+        };
+
+        User? updatedUser = null;
+        string? savedPasswordHash = null;
+
+        _usersMock.Setup(r => r.GetByIdAsync("1"))
+            .ReturnsAsync(user);
+
+        _usersMock.Setup(r => r.UpdatePasswordHashAsync(
+                "1",
+                It.IsAny<string>()))
+            .Returns((string userId, string newPasswordHash) =>
+            {
+                savedPasswordHash = newPasswordHash;
+
+                updatedUser = new User
+                {
+                    Id = user.Id,
+                    Name = user.Name,
+                    Email = user.Email,
+                    PasswordHash = newPasswordHash,
+                    EmailConfirmed = true,
+                    TokenVersion = user.TokenVersion + 1
+                };
+
+                return Task.FromResult<User?>(updatedUser);
+            });
+
+        _jwtMock.Setup(j => j.GenerateToken(It.IsAny<User>()))
+            .Returns("new-jwt-token");
+
         var controller = CreateController(authenticatedUserId: "1");
 
         var result = await controller.ChangePassword(
-            new ChangePasswordRequest(CurrentPassword: "current-password", NewPassword: "brand-new-password"));
+            new ChangePasswordRequest(
+                CurrentPassword: "current-password",
+                NewPassword: "brand-new-password"));
 
-        result.Should().BeOfType<NoContentResult>();
-        _usersMock.Verify(r => r.UpdatePasswordHashAsync("1", It.IsAny<string>()), Times.Once);
+        var okResult = result.Should()
+            .BeOfType<OkObjectResult>()
+            .Subject;
+
+        var response = okResult.Value.Should()
+            .BeOfType<AuthResponse>()
+            .Subject;
+
+        response.Token.Should().Be("new-jwt-token");
+
+        savedPasswordHash.Should().NotBeNullOrWhiteSpace();
+
+        BCrypt.Net.BCrypt.Verify(
+            "brand-new-password",
+            savedPasswordHash!).Should().BeTrue();
+
+        updatedUser.Should().NotBeNull();
+        updatedUser!.TokenVersion.Should().Be(1);
+
+        _usersMock.Verify(
+            r => r.UpdatePasswordHashAsync("1", It.IsAny<string>()),
+            Times.Once);
+
+        _jwtMock.Verify(
+            j => j.GenerateToken(It.Is<User>(
+                u => u.Id == "1" && u.TokenVersion == 1)),
+            Times.Once);
     }
 
     // ---------- Forgot / reset password ----------

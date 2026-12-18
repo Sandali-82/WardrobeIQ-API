@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
+using System.Globalization;
+using System.Security.Claims;
 using System.Text;
 using WardrobeApi.Models;
 using WardrobeApi.Repositories;
@@ -21,6 +23,9 @@ builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IClothingItemRepository, ClothingItemRepository>();
 builder.Services.AddScoped<IOutfitRepository, OutfitRepository>();
 builder.Services.AddScoped<IWornLogRepository, WornLogRepository>();
+
+// --- Token version validator ---
+builder.Services.AddScoped<ITokenVersionValidator, TokenVersionValidator>();
 
 // --- Gemini service ---
 builder.Services.AddHttpClient<IGeminiService, GeminiService>(client =>
@@ -50,6 +55,51 @@ builder.Services.AddAuthentication(options =>
         ValidAudience = builder.Configuration["Jwt:Audience"],
         IssuerSigningKey = new SymmetricSecurityKey(
             Encoding.UTF8.GetBytes(builder.Configuration["Jwt:Key"]!))
+    };
+
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var principal = context.Principal;
+
+            var userId =
+                principal?.FindFirst("sub")?.Value ??
+                principal?.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            var versionClaim = principal?.FindFirst("tv")?.Value;
+
+            // Reject tokens with missing or invalid claims.
+            if (string.IsNullOrWhiteSpace(userId) ||
+                !int.TryParse(
+                    versionClaim,
+                    NumberStyles.None,
+                    CultureInfo.InvariantCulture,
+                    out var tokenVersion))
+            {
+                context.Fail("Invalid authentication token.");
+                return;
+            }
+
+            try
+            {
+                var validator = context.HttpContext.RequestServices
+                    .GetRequiredService<ITokenVersionValidator>();
+
+                var isValid = await validator.IsValidAsync(
+                    userId,
+                    tokenVersion);
+
+                if (!isValid)
+                {
+                    context.Fail("Invalid or expired authentication token.");
+                }
+            }
+            catch (Exception)
+            {
+                context.Fail("Token validation failed.");
+            }
+        }
     };
 });
 
