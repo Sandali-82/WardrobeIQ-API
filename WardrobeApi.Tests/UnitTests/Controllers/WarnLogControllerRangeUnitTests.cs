@@ -56,8 +56,8 @@ public class WornLogControllerRangeUnitTests
         {
             new() { Id = "log-1", UserId = TestUserId, OutfitId = "outfit-1", DateWorn = date }
         });
-        _wornLogsMock.Setup(r => r.GetOutfitNamesByIdAsync(It.Is<List<string>>(ids => ids.Contains("outfit-1"))))
-            .ReturnsAsync(new Dictionary<string, string> { ["outfit-1"] = "Casual" });
+        _wornLogsMock.Setup(r => r.GetOutfitNamesByIdAsync(It.Is<List<string>>(ids => ids.Contains("outfit-1")), TestUserId))
+    .ReturnsAsync(new Dictionary<string, string> { ["outfit-1"] = "Casual" });
         var controller = CreateController();
 
         var result = await controller.GetRange(from: null, to: null);

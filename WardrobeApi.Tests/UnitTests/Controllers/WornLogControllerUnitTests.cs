@@ -64,7 +64,7 @@ public class WornLogControllerUnitTests
         _wornLogsMock.Verify(r => r.CreateAsync(It.Is<WornLog>(
             w => w.UserId == TestUserId && w.OutfitId == "outfit-1" && w.DateWorn == date)), Times.Once);
         _wornLogsMock.Verify(r => r.UpdateOutfitForExistingLogAsync(
-            It.IsAny<string>(), It.IsAny<string>()), Times.Never);
+        It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public class WornLogControllerUnitTests
         var result = await controller.Create(request);
 
         result.Result.Should().BeOfType<OkObjectResult>();
-        _wornLogsMock.Verify(r => r.UpdateOutfitForExistingLogAsync("existing-log-id", "outfit-2"), Times.Once);
+        _wornLogsMock.Verify(r => r.UpdateOutfitForExistingLogAsync("existing-log-id", TestUserId, "outfit-2"), Times.Once);
         _wornLogsMock.Verify(r => r.CreateAsync(It.IsAny<WornLog>()), Times.Never);
     }
 
@@ -94,7 +94,7 @@ public class WornLogControllerUnitTests
             new() { Id = "log-1", UserId = TestUserId, OutfitId = "gone-outfit", DateWorn = date }
         });
         // Empty dictionary - simulates the outfit id not being found.
-        _wornLogsMock.Setup(r => r.GetOutfitNamesByIdAsync(It.IsAny<List<string>>()))
+        _wornLogsMock.Setup(r => r.GetOutfitNamesByIdAsync(It.IsAny<List<string>>(), TestUserId))
             .ReturnsAsync(new Dictionary<string, string>());
         var controller = CreateController();
 
@@ -116,7 +116,7 @@ public class WornLogControllerUnitTests
         var ok = result.Result.Should().BeOfType<OkObjectResult>().Subject;
         var logs = ok.Value.Should().BeAssignableTo<IEnumerable<WornLogResponse>>().Subject;
         logs.Should().BeEmpty();
-        _wornLogsMock.Verify(r => r.GetOutfitNamesByIdAsync(It.IsAny<List<string>>()), Times.Never);
+        _wornLogsMock.Verify(r => r.GetOutfitNamesByIdAsync(It.IsAny<List<string>>(), It.IsAny<string>()), Times.Never);
     }
 
     [Fact]
