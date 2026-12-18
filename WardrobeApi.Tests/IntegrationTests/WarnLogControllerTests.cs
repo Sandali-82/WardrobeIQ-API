@@ -1,9 +1,13 @@
-﻿using FluentAssertions;
+﻿
+using FluentAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using MongoDB.Bson;
 using MongoDB.Driver;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using WardrobeApi.Models;
 using WardrobeApi.Services;
 using WardrobeApi.Tests.TestHelpers;
 
@@ -170,5 +174,92 @@ public class WornLogControllerTests : IClassFixture<CustomWebApplicationFactory>
 
         logs.GetArrayLength().Should().Be(1);
         logs[0].GetProperty("outfitName").GetString().Should().Be("(deleted outfit)");
+    }
+
+    [Fact]
+    public async Task GetRange_WhenAnotherUsersOutfitIsReferenced_ReturnsDeletedOutfitPlaceholder()
+    {
+        // Arrange - UserA creates an outfit
+        var (tokenA, _) = await AuthTestHelper.RegisterAndLoginAsync(_client, _factory);
+        AuthTestHelper.UseToken(_client, tokenA);
+
+        const string actualOutfitName = "UserA Private Outfit";
+        var outfitId = await CreateOwnedOutfitAsync(actualOutfitName);
+
+        // Authenticate as UserB
+        var (tokenB, _) = await AuthTestHelper.RegisterAndLoginAsync(_client, _factory);
+        AuthTestHelper.UseToken(_client, tokenB);
+
+        var date = DateTime.UtcNow.Date;
+
+        // Create a temporary WornLog through the API
+        // to obtain UserB's actual UserId.
+        var tempDate = date.AddDays(-1).ToString("yyyy-MM-dd");
+
+        var tempResponse = await _client.PostAsJsonAsync(
+            "/api/wornlog",
+            new { outfitId = await CreateOwnedOutfitAsync("UserB Outfit"), dateWorn = tempDate });
+
+        tempResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var tempBody = await tempResponse.Content.ReadFromJsonAsync<JsonElement>(JsonOptions);
+        var tempLogId = tempBody.GetProperty("id").GetString();
+
+        string userBId;
+
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<MongoDbContext>();
+
+            var tempLog = await db.WornLogs
+                .Find(w => w.Id == tempLogId)
+                .FirstOrDefaultAsync();
+
+            tempLog.Should().NotBeNull();
+            userBId = tempLog!.UserId;
+
+            // Remove the temporary log.
+            await db.WornLogs.DeleteOneAsync(w => w.Id == tempLogId);
+
+            // Directly insert a malicious/inconsistent WornLog.
+            // UserB's log references UserA's outfit.
+            await db.WornLogs.InsertOneAsync(new WornLog
+            {
+                Id = ObjectId.GenerateNewId().ToString(),
+                UserId = userBId,
+                OutfitId = outfitId,
+                DateWorn = date
+            });
+
+            var insertedLog = await db.WornLogs
+                .Find(w => w.UserId == userBId && w.OutfitId == outfitId)
+                .FirstOrDefaultAsync();
+
+            insertedLog.Should().NotBeNull(
+                "the cross-user WornLog must be inserted successfully");
+        }
+
+        // Act - UserB requests their worn logs.
+        // UserB requests their worn logs for the specific date.
+        var response = await _client.GetAsync(
+            $"/api/wornlog?from={date:yyyy-MM-dd}&to={date:yyyy-MM-dd}");
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var responseContent = await response.Content.ReadAsStringAsync();
+        var logs = JsonSerializer.Deserialize<JsonElement>(responseContent, JsonOptions);
+
+        logs.GetArrayLength().Should().Be(
+            1,
+            $"Actual API response: {responseContent}"
+        );
+
+        var returnedOutfitName = logs[0].GetProperty("outfitName").GetString();
+
+        returnedOutfitName.Should().Be("(deleted outfit)");
+
+        // UserA's actual outfit name must never be exposed.
+        responseContent.Should().NotContain(actualOutfitName);
     }
 }

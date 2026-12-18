@@ -11,11 +11,11 @@ public interface IWornLogRepository
     Task<Outfit?> GetOwnedOutfitAsync(string outfitId, string userId);
 
     Task<WornLog?> GetByUserAndDateAsync(string userId, DateTime dateOnly);
-    Task UpdateOutfitForExistingLogAsync(string logId, string newOutfitId);
+    Task UpdateOutfitForExistingLogAsync(string logId, string userId, string newOutfitId);
     Task<WornLog> CreateAsync(WornLog log);
     Task<bool> DeleteAsync(string id, string userId);
 
     // Resolves outfit names for a batch of logs in one query (avoids N+1);
     // any id with no matching outfit is simply absent from the result.
-    Task<Dictionary<string, string>> GetOutfitNamesByIdAsync(List<string> outfitIds);
+    Task<Dictionary<string, string>> GetOutfitNamesByIdAsync(List<string> outfitIds, string userId);
 }

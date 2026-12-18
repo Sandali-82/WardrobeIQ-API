@@ -34,7 +34,7 @@ public class WornLogController : ControllerBase
 
         // One extra query to resolve outfit names, rather than N+1 lookups per log
         var outfitIds = logs.Select(l => l.OutfitId).Distinct().ToList();
-        var outfitNameById = await _wornLogs.GetOutfitNamesByIdAsync(outfitIds);
+        var outfitNameById = await _wornLogs.GetOutfitNamesByIdAsync(outfitIds, CurrentUserId);
 
         var response = logs.Select(l => new WornLogResponse(
             l.Id,
@@ -53,7 +53,9 @@ public class WornLogController : ControllerBase
         if (outfit == null)
             return BadRequest(new { message = "Outfit not found in your account." });
 
-        var dateOnly = request.DateWorn.Date;
+        var dateOnly = DateTime.SpecifyKind(
+        request.DateWorn.Date,
+        DateTimeKind.Utc);
 
         // One outfit-log per day: if the user already logged something for this
         // date, overwrite it instead of creating a duplicate entry.
@@ -61,7 +63,7 @@ public class WornLogController : ControllerBase
 
         if (existing != null)
         {
-            await _wornLogs.UpdateOutfitForExistingLogAsync(existing.Id, request.OutfitId);
+            await _wornLogs.UpdateOutfitForExistingLogAsync(existing.Id, CurrentUserId, request.OutfitId);
             return Ok(new WornLogResponse(existing.Id, request.OutfitId, outfit.Name, dateOnly));
         }
 
