@@ -6,8 +6,6 @@ using WardrobeApi.Services;
 namespace WardrobeApi.Repositories;
 
 // The only class that touches raw MongoDB driver calls for User data.
-// Controllers depend on IUserRepository instead, which Moq can mock
-// directly (no "virtual" tricks needed - it's a plain interface).
 public class UserRepository : IUserRepository
 {
     private readonly MongoDbContext _db;
@@ -45,16 +43,86 @@ public class UserRepository : IUserRepository
         return _db.Users.InsertOneAsync(user);
     }
 
-    public Task ConfirmEmailAsync(string userId)
+    // Atomically validates and consumes the confirmation token.
+    public async Task<User?> ConfirmEmailAsync(
+        string userId,
+        string tokenHash,
+        DateTime nowUtc)
     {
-        var update = Builders<User>.Update
-            .Set(u => u.EmailConfirmed, true)
-            .Set(u => u.EmailConfirmationToken, (string?)null);
+        var filter = Builders<User>.Filter.And(
+            Builders<User>.Filter.Eq(u => u.Id, userId),
+            Builders<User>.Filter.Eq(u => u.EmailConfirmed, false),
+            Builders<User>.Filter.Eq(
+                u => u.EmailConfirmationTokenHash,
+                tokenHash),
+            Builders<User>.Filter.Gt(
+                u => u.EmailConfirmationTokenExpiresAt,
+                nowUtc)
+        );
 
-        return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
+        var update = Builders<User>.Update.Combine(
+            Builders<User>.Update
+                .Set(u => u.EmailConfirmed, true)
+                .Unset(u => u.EmailConfirmationTokenHash)
+                .Unset(u => u.EmailConfirmationTokenExpiresAt)
+                .Unset(u => u.EmailConfirmationLastSentAt),
+
+            // Remove the legacy raw-token field from older documents.
+            new BsonDocumentUpdateDefinition<User>(
+                new BsonDocument("$unset",
+                    new BsonDocument("EmailConfirmationToken", "")))
+        );
+
+        var options = new FindOneAndUpdateOptions<User>
+        {
+            ReturnDocument = ReturnDocument.After
+        };
+
+        return await _db.Users.FindOneAndUpdateAsync(
+            filter,
+            update,
+            options);
     }
 
+    // Atomically enforces the resend cooldown before issuing a new token.
+    public async Task<bool> TrySetEmailConfirmationTokenAsync(
+        string userId,
+        string tokenHash,
+        DateTime expiresAtUtc,
+        DateTime sentAtUtc,
+        DateTime cooldownCutoffUtc)
+    {
+        var cooldownElapsed = Builders<User>.Filter.Or(
+            Builders<User>.Filter.Eq(
+                u => u.EmailConfirmationLastSentAt,
+                (DateTime?)null),
+            Builders<User>.Filter.Lte(
+                u => u.EmailConfirmationLastSentAt,
+                cooldownCutoffUtc)
+        );
 
+        var filter = Builders<User>.Filter.And(
+            Builders<User>.Filter.Eq(u => u.Id, userId),
+            Builders<User>.Filter.Eq(u => u.EmailConfirmed, false),
+            cooldownElapsed
+        );
+
+        var update = Builders<User>.Update.Combine(
+            Builders<User>.Update
+                .Set(u => u.EmailConfirmationTokenHash, tokenHash)
+                .Set(u => u.EmailConfirmationTokenExpiresAt, expiresAtUtc)
+                .Set(u => u.EmailConfirmationLastSentAt, sentAtUtc),
+
+            // Remove any legacy raw token from an older document.
+            new BsonDocumentUpdateDefinition<User>(
+                new BsonDocument("$unset",
+                    new BsonDocument("EmailConfirmationToken", "")))
+        );
+
+        var result = await _db.Users.UpdateOneAsync(filter, update);
+
+        return result.MatchedCount == 1;
+    }
 
     public async Task<bool> EmailInUseByAnotherUserAsync(
         string email,
@@ -81,9 +149,10 @@ public class UserRepository : IUserRepository
         return existing != null;
     }
 
-
-
-    public Task UpdateProfileAsync(string userId, string? name, string? email)
+    public Task UpdateProfileAsync(
+        string userId,
+        string? name,
+        string? email)
     {
         var updates = new List<UpdateDefinition<User>>();
 
@@ -97,12 +166,13 @@ public class UserRepository : IUserRepository
             return Task.CompletedTask;
 
         var combined = Builders<User>.Update.Combine(updates);
+
         return _db.Users.UpdateOneAsync(u => u.Id == userId, combined);
     }
 
-    public Task<User?> UpdatePasswordHashAsync(
-    string userId,
-    string newPasswordHash)
+    public async Task<User?> UpdatePasswordHashAsync(
+        string userId,
+        string newPasswordHash)
     {
         var update = Builders<User>.Update
             .Set(u => u.PasswordHash, newPasswordHash)
@@ -113,13 +183,16 @@ public class UserRepository : IUserRepository
             ReturnDocument = ReturnDocument.After
         };
 
-        return _db.Users.FindOneAndUpdateAsync(
+        return await _db.Users.FindOneAndUpdateAsync(
             u => u.Id == userId,
             update,
             options);
     }
 
-    public Task SetPasswordResetTokenAsync(string userId, string tokenHash, DateTime expiresAtUtc)
+    public Task SetPasswordResetTokenAsync(
+        string userId,
+        string tokenHash,
+        DateTime expiresAtUtc)
     {
         var update = Builders<User>.Update
             .Set(u => u.PasswordResetTokenHash, tokenHash)
@@ -129,8 +202,8 @@ public class UserRepository : IUserRepository
     }
 
     public Task ResetPasswordAsync(
-    string userId,
-    string newPasswordHash)
+        string userId,
+        string newPasswordHash)
     {
         var update = Builders<User>.Update
             .Set(u => u.PasswordHash, newPasswordHash)
@@ -146,22 +219,31 @@ public class UserRepository : IUserRepository
     public Task UpdateFaceShapeAsync(string userId, string shape)
     {
         var update = Builders<User>.Update.Set(u => u.FaceShape, shape);
+
         return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
     }
 
     public Task UpdateBodyShapeAsync(string userId, string shape)
     {
         var update = Builders<User>.Update.Set(u => u.BodyShape, shape);
+
         return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
     }
 
     public Task UpdateSkinUndertoneAsync(string userId, string undertone)
     {
-        var update = Builders<User>.Update.Set(u => u.SkinUndertone, undertone);
+        var update = Builders<User>.Update.Set(
+            u => u.SkinUndertone,
+            undertone);
+
         return _db.Users.UpdateOneAsync(u => u.Id == userId, update);
     }
 
-    public async Task SetPendingEmailChangeAsync(string userId,string pendingEmail,string tokenHash,DateTime expiresAtUtc)
+    public async Task SetPendingEmailChangeAsync(
+        string userId,
+        string pendingEmail,
+        string tokenHash,
+        DateTime expiresAtUtc)
     {
         var filter = Builders<User>.Filter.Eq(u => u.Id, userId);
 
@@ -174,9 +256,9 @@ public class UserRepository : IUserRepository
     }
 
     public async Task<bool> ConfirmEmailChangeAsync(
-    string userId,
-    string tokenHash,
-    DateTime nowUtc)
+        string userId,
+        string tokenHash,
+        DateTime nowUtc)
     {
         var filter = Builders<User>.Filter.And(
             Builders<User>.Filter.Eq(u => u.Id, userId),
@@ -187,29 +269,29 @@ public class UserRepository : IUserRepository
 
         var pipeline = new[]
         {
-        new BsonDocument("$set", new BsonDocument
-        {
-            { "Email", "$PendingEmail" },
+            new BsonDocument("$set", new BsonDocument
             {
-                "TokenVersion",
-                new BsonDocument("$add", new BsonArray
+                { "Email", "$PendingEmail" },
                 {
-                    new BsonDocument("$ifNull", new BsonArray
+                    "TokenVersion",
+                    new BsonDocument("$add", new BsonArray
                     {
-                        "$TokenVersion",
-                        0
-                    }),
-                    1
-                })
-            }
-        }),
-        new BsonDocument("$unset", new BsonArray
-        {
-            "PendingEmail",
-            "EmailChangeTokenHash",
-            "EmailChangeTokenExpiresAt"
-        })
-    };
+                        new BsonDocument("$ifNull", new BsonArray
+                        {
+                            "$TokenVersion",
+                            0
+                        }),
+                        1
+                    })
+                }
+            }),
+            new BsonDocument("$unset", new BsonArray
+            {
+                "PendingEmail",
+                "EmailChangeTokenHash",
+                "EmailChangeTokenExpiresAt"
+            })
+        };
 
         var update = Builders<User>.Update.Pipeline(
             PipelineDefinition<User, User>.Create(pipeline));

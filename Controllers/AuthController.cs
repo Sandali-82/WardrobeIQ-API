@@ -33,10 +33,18 @@ public class AuthController : ControllerBase
         User.FindFirstValue(ClaimTypes.NameIdentifier) ??
         User.FindFirstValue("sub")!;
 
+    private static readonly TimeSpan EmailConfirmationTokenLifetime =
+    TimeSpan.FromMinutes(30);
+
+    private static readonly TimeSpan EmailConfirmationResendCooldown =
+        TimeSpan.FromMinutes(1);
+
     [HttpPost("register")]
     public async Task<IActionResult> Register(RegisterRequest request)
     {
-        var existing = await _users.GetByEmailAsync(request.Email);
+        var normalizedEmail = request.Email.Trim();
+
+        var existing = await _users.GetByEmailAsync(normalizedEmail);
 
         if (existing != null)
             return Conflict(new
@@ -44,16 +52,24 @@ public class AuthController : ControllerBase
                 message = "An account with this email already exists."
             });
 
-        var confirmationToken = Guid.NewGuid().ToString("N");
+        var now = DateTime.UtcNow;
+        var confirmationToken = PasswordResetToken.Generate();
 
         var user = new User
         {
             Id = MongoDB.Bson.ObjectId.GenerateNewId().ToString(),
             Name = request.Name,
-            Email = request.Email,
+            Email = normalizedEmail,
             PasswordHash = BCrypt.Net.BCrypt.HashPassword(request.Password),
             EmailConfirmed = false,
-            EmailConfirmationToken = confirmationToken
+
+            EmailConfirmationTokenHash =
+                PasswordResetToken.Hash(confirmationToken),
+
+            EmailConfirmationTokenExpiresAt =
+                now.Add(EmailConfirmationTokenLifetime),
+
+            EmailConfirmationLastSentAt = now
         };
 
         await _users.CreateAsync(user);
@@ -83,28 +99,31 @@ public class AuthController : ControllerBase
 
     [HttpGet("confirm-email")]
     public async Task<IActionResult> ConfirmEmail(
-        [FromQuery] string userId,
-        [FromQuery] string token)
+    [FromQuery] string userId,
+    [FromQuery] string token)
     {
-        var user = await _users.GetByIdAsync(userId);
+        var now = DateTime.UtcNow;
 
-        if (user == null || user.EmailConfirmationToken != token)
+        var confirmedUser = await _users.ConfirmEmailAsync(
+            userId,
+            PasswordResetToken.Hash(token),
+            now);
+
+        if (confirmedUser == null)
         {
             return Content(BuildResultHtml(
                 false,
                 "Link invalid or expired",
-                "This confirmation link is no longer valid. Please try registering again."
+                "This confirmation link is invalid, expired, or has already been used. Please request a new confirmation link."
             ), "text/html");
         }
 
-        await _users.ConfirmEmailAsync(userId);
-
-        var jwtToken = _jwt.GenerateToken(user);
+        var jwtToken = _jwt.GenerateToken(confirmedUser);
 
         var appLink =
             $"wardrobeiq://login-success?token={Uri.EscapeDataString(jwtToken)}" +
-            $"&name={Uri.EscapeDataString(user.Name)}" +
-            $"&email={Uri.EscapeDataString(user.Email)}";
+            $"&name={Uri.EscapeDataString(confirmedUser.Name)}" +
+            $"&email={Uri.EscapeDataString(confirmedUser.Email)}";
 
         return Content(BuildResultHtml(
             true,
@@ -112,6 +131,54 @@ public class AuthController : ControllerBase
             "Redirecting you to WardrobeIQ...",
             appLink
         ), "text/html");
+    }
+
+    [HttpPost("resend-confirmation")]
+    public async Task<IActionResult> ResendConfirmationEmail(
+    ResendEmailConfirmationRequest request)
+    {
+        const string genericMessage =
+            "If an unconfirmed account with that email exists, a confirmation link has been sent.";
+
+        if (string.IsNullOrWhiteSpace(request.Email))
+            return Ok(new { message = genericMessage });
+
+        var user = await _users.GetByEmailAsync(request.Email.Trim());
+
+        if (user == null || user.EmailConfirmed)
+            return Ok(new { message = genericMessage });
+
+        var now = DateTime.UtcNow;
+        var token = PasswordResetToken.Generate();
+
+        var issued = await _users.TrySetEmailConfirmationTokenAsync(
+            user.Id,
+            PasswordResetToken.Hash(token),
+            now.Add(EmailConfirmationTokenLifetime),
+            now,
+            now.Subtract(EmailConfirmationResendCooldown));
+
+        if (!issued)
+            return Ok(new { message = genericMessage });
+
+        var confirmLink =
+            $"{Request.Scheme}://{Request.Host}/api/auth/confirm-email" +
+            $"?userId={Uri.EscapeDataString(user.Id)}" +
+            $"&token={Uri.EscapeDataString(token)}";
+
+        try
+        {
+            await _emailService.SendConfirmationEmailAsync(
+                user.Email,
+                confirmLink);
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine(
+                $"[EMAIL RESEND FAILED] {ex.GetType().Name}: {ex.Message}");
+        }
+
+        return Ok(new { message = genericMessage });
     }
 
     private static string BuildResultHtml(
