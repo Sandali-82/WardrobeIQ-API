@@ -34,6 +34,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 ["Jwt:Key"] = "test-signing-key-not-for-real-use-1234567890",
                 ["Jwt:Issuer"] = "WardrobeApi",
                 ["Jwt:Audience"] = "WardrobeApiUsers",
+                ["RateLimiting:Enabled"] = "false",
             });
         });
 

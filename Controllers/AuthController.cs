@@ -1,8 +1,8 @@
-
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
+using Microsoft.AspNetCore.RateLimiting;
 using MongoDB.Driver;
 using WardrobeApi.DTOs;
 using WardrobeApi.Models;
@@ -39,6 +39,7 @@ public class AuthController : ControllerBase
     private static readonly TimeSpan EmailConfirmationResendCooldown =
         TimeSpan.FromMinutes(1);
 
+    [EnableRateLimiting("Register")]
     [HttpPost("register")]
     public async Task<IActionResult> Register(RegisterRequest request)
     {
@@ -133,6 +134,7 @@ public class AuthController : ControllerBase
         ), "text/html");
     }
 
+    [EnableRateLimiting("ResendConfirmation")]
     [HttpPost("resend-confirmation")]
     public async Task<IActionResult> ResendConfirmationEmail(
     ResendEmailConfirmationRequest request)
@@ -216,6 +218,7 @@ public class AuthController : ControllerBase
             </html>";
     }
 
+    [EnableRateLimiting("Login")]
     [HttpPost("login")]
     public async Task<ActionResult<AuthResponse>> Login(LoginRequest request)
     {
@@ -253,6 +256,7 @@ public class AuthController : ControllerBase
     private static readonly TimeSpan PasswordResetCooldown =
         TimeSpan.FromMinutes(1);
 
+    [EnableRateLimiting("ForgotPassword")]
     [HttpPost("forgot-password")]
     public async Task<IActionResult> ForgotPassword(
         ForgotPasswordRequest request)
@@ -461,6 +465,7 @@ public class AuthController : ControllerBase
         TimeSpan.FromMinutes(30);
 
     [Authorize]
+    [EnableRateLimiting("RequestEmailChange")]
     [HttpPost("request-email-change")]
     public async Task<IActionResult> RequestEmailChange(
         RequestEmailChangeRequest request)

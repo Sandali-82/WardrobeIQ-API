@@ -2,6 +2,9 @@ using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
+using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Configuration;
+using System.Threading.RateLimiting;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text;
@@ -105,6 +108,66 @@ builder.Services.AddAuthentication(options =>
 
 builder.Services.AddAuthorization();
 
+// --- Authentication rate limiting ---
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+
+    options.OnRejected = async (context, cancellationToken) =>
+    {
+        var response = context.HttpContext.Response;
+
+        response.StatusCode = StatusCodes.Status429TooManyRequests;
+        response.ContentType = "application/json";
+
+        if (context.Lease.TryGetMetadata(
+            MetadataName.RetryAfter,
+            out var retryAfter))
+        {
+            response.Headers.RetryAfter =
+                Math.Ceiling(retryAfter.TotalSeconds)
+                    .ToString(CultureInfo.InvariantCulture);
+        }
+
+        await response.WriteAsJsonAsync(
+            new
+            {
+                message = "Too many requests. Please try again later."
+            },
+            cancellationToken: cancellationToken);
+    };
+
+    options.AddPolicy("Login", context =>
+    CreateIpRateLimitPartition(
+        context,
+        10,
+        TimeSpan.FromMinutes(5)));
+
+    options.AddPolicy("Register", context =>
+        CreateIpRateLimitPartition(
+            context,
+            5,
+            TimeSpan.FromHours(1)));
+
+    options.AddPolicy("ForgotPassword", context =>
+        CreateIpRateLimitPartition(
+            context,
+            3,
+            TimeSpan.FromMinutes(15)));
+
+    options.AddPolicy("ResendConfirmation", context =>
+        CreateIpRateLimitPartition(
+            context,
+            3,
+            TimeSpan.FromMinutes(15)));
+
+    options.AddPolicy("RequestEmailChange", context =>
+        CreateIpRateLimitPartition(
+            context,
+            3,
+            TimeSpan.FromHours(1)));
+});
+
 // --- CORS (Angular dev server) ---
 builder.Services.AddCors(options =>
 {
@@ -160,7 +223,9 @@ if (app.Environment.IsDevelopment())
     app.UseHttpsRedirection();
 }
 
+app.UseRouting();
 app.UseCors("AllowAll");
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapControllers();
@@ -184,6 +249,33 @@ app.MapGet("/", () => Results.Content(
     </html>
     """,
     "text/html"));
+
+static RateLimitPartition<string> CreateIpRateLimitPartition(
+    HttpContext context,
+    int permitLimit,
+    TimeSpan window)
+{
+    var enabled = context.RequestServices
+        .GetRequiredService<IConfiguration>()
+        .GetValue("RateLimiting:Enabled", true);
+
+    if (!enabled)
+        return RateLimitPartition.GetNoLimiter(
+            "rate-limits-disabled");
+
+    var ipAddress =
+        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+
+    return RateLimitPartition.GetFixedWindowLimiter(
+        ipAddress,
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = window,
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+}
 
 app.Run();
 
