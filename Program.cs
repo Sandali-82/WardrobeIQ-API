@@ -36,6 +36,16 @@ builder.Services.AddHttpClient<IGeminiService, GeminiService>(client =>
     client.Timeout = TimeSpan.FromSeconds(180); // 3 minutes - image analysis can be slow
 });
 
+// --- Cloudinary signed uploads ---
+builder.Services.Configure<CloudinarySettings>(
+    builder.Configuration.GetSection("Cloudinary"));
+
+builder.Services.AddScoped<CloudinaryImageUrlValidator>();
+
+builder.Services.AddScoped<
+    ICloudinarySignatureService,
+    CloudinarySignatureService>();
+
 //---Email service (Brevo HTTP API)---
 builder.Services.AddHttpClient<IEmailService, EmailService>();
 
@@ -166,6 +176,12 @@ builder.Services.AddRateLimiter(options =>
             context,
             3,
             TimeSpan.FromHours(1)));
+
+    options.AddPolicy("CloudinaryUploadSignature", context =>
+        CreateIpRateLimitPartition(
+            context,
+            10,
+            TimeSpan.FromMinutes(5)));
 });
 
 // --- CORS (Angular dev server) ---
