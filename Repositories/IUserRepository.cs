@@ -8,29 +8,59 @@ public interface IUserRepository
     Task<User?> GetByIdAsync(string id);
     Task CreateAsync(User user);
 
-    // Marks the user's email confirmed and clears the one-time token -
-    // the controller is responsible for validating the token first.
-    Task ConfirmEmailAsync(string userId);
+    // Atomically validates and consumes the email confirmation token.
+    // Returns the confirmed user, or null if invalid, expired or already used.
+    Task<User?> ConfirmEmailAsync(
+        string userId,
+        string tokenHash,
+        DateTime nowUtc);
 
-    // True if some OTHER user already has this email (used when changing
-    // an email, where the current user obviously already "has" it).
-    Task<bool> EmailInUseByAnotherUserAsync(string email, string excludingUserId);
+    // Atomically issues a new confirmation token only when the resend
+    // cooldown has elapsed and the user's email is still unconfirmed.
+    Task<bool> TrySetEmailConfirmationTokenAsync(
+        string userId,
+        string tokenHash,
+        DateTime expiresAtUtc,
+        DateTime sentAtUtc,
+        DateTime cooldownCutoffUtc);
 
-    Task UpdateProfileAsync(string userId, string? name, string? email);
-    Task<User?> UpdatePasswordHashAsync(string userId, string newPasswordHash);
+    // True if some OTHER user already has this email.
+    Task<bool> EmailInUseByAnotherUserAsync(
+        string email,
+        string excludingUserId);
 
-    Task SetPasswordResetTokenAsync(string userId, string tokenHash, DateTime expiresAtUtc);
+    Task UpdateProfileAsync(
+        string userId,
+        string? name,
+        string? email);
 
-    // Sets the new password hash and clears the reset token in one update.
-    Task ResetPasswordAsync(string userId, string newPasswordHash);
+    Task<User?> UpdatePasswordHashAsync(
+        string userId,
+        string newPasswordHash);
+
+    Task SetPasswordResetTokenAsync(
+        string userId,
+        string tokenHash,
+        DateTime expiresAtUtc);
+
+    Task ResetPasswordAsync(
+        string userId,
+        string newPasswordHash);
 
     Task UpdateFaceShapeAsync(string userId, string shape);
     Task UpdateBodyShapeAsync(string userId, string shape);
     Task UpdateSkinUndertoneAsync(string userId, string undertone);
 
-    //Sets the pending email and one-time token for confirming the change.
-    Task SetPendingEmailChangeAsync(string userId,string pendingEmail,string tokenHash,DateTime expiresAtUtc);
+    // Sets the pending email and one-time token for confirming the change.
+    Task SetPendingEmailChangeAsync(
+        string userId,
+        string pendingEmail,
+        string tokenHash,
+        DateTime expiresAtUtc);
 
-    //Sets the new email and clears the pending email and token in one update.
-    Task<bool> ConfirmEmailChangeAsync(string userId,string tokenHash,DateTime nowUtc);
+    // Changes the email, increments TokenVersion and clears confirmation data.
+    Task<bool> ConfirmEmailChangeAsync(
+        string userId,
+        string tokenHash,
+        DateTime nowUtc);
 }

@@ -505,4 +505,263 @@ public class AuthControllerUnitTests
         savedHash.Should().NotBe("new-password-123", "the password must be stored hashed");
         BCrypt.Net.BCrypt.Verify("new-password-123", savedHash).Should().BeTrue();
     }
+
+    [Fact]
+    public async Task Register_StoresHashedConfirmationTokenAndExpiry()
+    {
+        _usersMock.Setup(r => r.GetByEmailAsync("new@example.com"))
+            .ReturnsAsync((User?)null);
+
+        User? savedUser = null;
+        string? sentLink = null;
+
+        _usersMock.Setup(r => r.CreateAsync(It.IsAny<User>()))
+            .Callback<User>(u => savedUser = u)
+            .Returns(Task.CompletedTask);
+
+        _emailMock.Setup(e => e.SendConfirmationEmailAsync(
+                "new@example.com",
+                It.IsAny<string>()))
+            .Callback<string, string>((_, link) => sentLink = link)
+            .Returns(Task.CompletedTask);
+
+        var controller = CreateController();
+        controller.Request.Scheme = "https";
+        controller.Request.Host = new HostString("api.example.com");
+
+        var before = DateTime.UtcNow;
+
+        var result = await controller.Register(
+            new RegisterRequest(
+                Name: "Test User",
+                Email: "new@example.com",
+                Password: "password123"));
+
+        result.Should().BeOfType<OkObjectResult>();
+        savedUser.Should().NotBeNull();
+        sentLink.Should().NotBeNull();
+
+        var token = System.Web.HttpUtility.ParseQueryString(
+            new Uri(sentLink!).Query)["token"];
+
+        token.Should().NotBeNullOrWhiteSpace();
+
+        savedUser!.EmailConfirmationTokenHash.Should()
+            .Be(PasswordResetToken.Hash(token!));
+
+        savedUser.EmailConfirmationTokenHash.Should().NotBe(token);
+
+        savedUser.EmailConfirmationTokenExpiresAt.Should()
+            .BeCloseTo(
+                before.AddMinutes(30),
+                TimeSpan.FromMinutes(1));
+
+        savedUser.EmailConfirmationLastSentAt.Should()
+            .BeCloseTo(before, TimeSpan.FromMinutes(1));
+    }
+
+    [Fact]
+    public async Task ConfirmEmail_WithValidToken_ConfirmsAndReturnsJwt()
+    {
+        const string rawToken = "valid-confirmation-token";
+
+        var user = new User
+        {
+            Id = "1",
+            Name = "Test User",
+            Email = "user@example.com",
+            PasswordHash = "hash",
+            EmailConfirmed = true
+        };
+
+        _usersMock.Setup(r => r.ConfirmEmailAsync(
+                "1",
+                PasswordResetToken.Hash(rawToken),
+                It.IsAny<DateTime>()))
+            .ReturnsAsync(user);
+
+        _jwtMock.Setup(j => j.GenerateToken(user))
+            .Returns("confirmed-jwt");
+
+        var controller = CreateController();
+
+        var result = await controller.ConfirmEmail("1", rawToken);
+
+        var content = result.Should()
+            .BeOfType<ContentResult>()
+            .Subject;
+
+        content.Content.Should().Contain("Email confirmed!");
+        content.Content.Should().Contain("confirmed-jwt");
+
+        _jwtMock.Verify(
+            j => j.GenerateToken(user),
+            Times.Once);
+    }
+
+    [Fact]
+    public async Task ConfirmEmail_WithInvalidToken_ReturnsFailure()
+    {
+        _usersMock.Setup(r => r.ConfirmEmailAsync(
+                "1",
+                It.IsAny<string>(),
+                It.IsAny<DateTime>()))
+            .ReturnsAsync((User?)null);
+
+        var controller = CreateController();
+
+        var result = await controller.ConfirmEmail(
+            "1",
+            "invalid-token");
+
+        var content = result.Should()
+            .BeOfType<ContentResult>()
+            .Subject;
+
+        content.Content.Should().Contain("Link invalid or expired");
+
+        _jwtMock.Verify(
+            j => j.GenerateToken(It.IsAny<User>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task ResendConfirmation_WithUnconfirmedUser_SendsNewHashedToken()
+    {
+        var user = new User
+        {
+            Id = "1",
+            Name = "Test User",
+            Email = "user@example.com",
+            PasswordHash = "hash",
+            EmailConfirmed = false
+        };
+
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com"))
+            .ReturnsAsync(user);
+
+        string? storedHash = null;
+        DateTime? storedExpiry = null;
+        DateTime? sentAt = null;
+        DateTime? cooldownCutoff = null;
+        string? sentLink = null;
+
+        _usersMock.Setup(r => r.TrySetEmailConfirmationTokenAsync(
+                "1",
+                It.IsAny<string>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>()))
+            .Callback<string, string, DateTime, DateTime, DateTime>(
+                (_, hash, expiry, sent, cutoff) =>
+                {
+                    storedHash = hash;
+                    storedExpiry = expiry;
+                    sentAt = sent;
+                    cooldownCutoff = cutoff;
+                })
+            .ReturnsAsync(true);
+
+        _emailMock.Setup(e => e.SendConfirmationEmailAsync(
+                "user@example.com",
+                It.IsAny<string>()))
+            .Callback<string, string>((_, link) => sentLink = link)
+            .Returns(Task.CompletedTask);
+
+        var controller = CreateController();
+        controller.Request.Scheme = "https";
+        controller.Request.Host = new HostString("api.example.com");
+
+        var before = DateTime.UtcNow;
+
+        var result = await controller.ResendConfirmationEmail(
+            new ResendEmailConfirmationRequest("user@example.com"));
+
+        result.Should().BeOfType<OkObjectResult>();
+
+        sentLink.Should().NotBeNull();
+
+        var rawToken = System.Web.HttpUtility.ParseQueryString(
+            new Uri(sentLink!).Query)["token"];
+
+        rawToken.Should().NotBeNullOrWhiteSpace();
+        storedHash.Should().Be(PasswordResetToken.Hash(rawToken!));
+        storedHash.Should().NotBe(rawToken);
+
+        storedExpiry.Should().BeCloseTo(
+            before.AddMinutes(30),
+            TimeSpan.FromMinutes(1));
+
+        sentAt.Should().BeCloseTo(before, TimeSpan.FromMinutes(1));
+
+        cooldownCutoff.Should().BeCloseTo(
+            sentAt!.Value.AddMinutes(-1),
+            TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task ResendConfirmation_WithUnknownEmail_ReturnsGenericResponse()
+    {
+        _usersMock.Setup(r => r.GetByEmailAsync("unknown@example.com"))
+            .ReturnsAsync((User?)null);
+
+        var controller = CreateController();
+
+        var result = await controller.ResendConfirmationEmail(
+            new ResendEmailConfirmationRequest("unknown@example.com"));
+
+        result.Should().BeOfType<OkObjectResult>();
+
+        _usersMock.Verify(
+            r => r.TrySetEmailConfirmationTokenAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>()),
+            Times.Never);
+
+        _emailMock.Verify(
+            e => e.SendConfirmationEmailAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>()),
+            Times.Never);
+    }
+
+    [Fact]
+    public async Task ResendConfirmation_DuringCooldown_DoesNotSendEmail()
+    {
+        var user = new User
+        {
+            Id = "1",
+            Name = "Test User",
+            Email = "user@example.com",
+            PasswordHash = "hash",
+            EmailConfirmed = false
+        };
+
+        _usersMock.Setup(r => r.GetByEmailAsync("user@example.com"))
+            .ReturnsAsync(user);
+
+        _usersMock.Setup(r => r.TrySetEmailConfirmationTokenAsync(
+                "1",
+                It.IsAny<string>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>(),
+                It.IsAny<DateTime>()))
+            .ReturnsAsync(false);
+
+        var controller = CreateController();
+
+        var result = await controller.ResendConfirmationEmail(
+            new ResendEmailConfirmationRequest("user@example.com"));
+
+        result.Should().BeOfType<OkObjectResult>();
+
+        _emailMock.Verify(
+            e => e.SendConfirmationEmailAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>()),
+            Times.Never);
+    }
 }
