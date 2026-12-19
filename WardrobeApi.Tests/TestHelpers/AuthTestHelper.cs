@@ -1,4 +1,6 @@
-﻿using System.Net.Http.Json;
+﻿using System.IdentityModel.Tokens.Jwt;
+using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 
 namespace WardrobeApi.Tests.TestHelpers;
@@ -7,7 +9,6 @@ namespace WardrobeApi.Tests.TestHelpers;
 // class that needs an authenticated user.
 public static class AuthTestHelper
 {
-    // Shared password used by all test users.
     public const string TestPassword = "password123";
 
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -30,7 +31,6 @@ public static class AuthTestHelper
                 password = TestPassword
             });
 
-        // Pull the confirmation link captured by the fake email service.
         var confirmLink = factory.FakeEmailService.SentEmails
             .Last(e => e.ToEmail == email).ConfirmLink;
 
@@ -38,7 +38,6 @@ public static class AuthTestHelper
 
         await client.GetAsync(confirmPathAndQuery);
 
-        // Login using the same shared test password.
         var loginResponse = await client.PostAsJsonAsync(
             "/api/auth/login",
             new
@@ -61,5 +60,34 @@ public static class AuthTestHelper
             new System.Net.Http.Headers.AuthenticationHeaderValue(
                 "Bearer",
                 token);
+    }
+
+    // Generates a test Cloudinary delivery URL scoped to the
+    // authenticated user in the supplied JWT.
+    // No real Cloudinary upload is performed by integration tests.
+    public static string CreateCloudinaryImageUrl(
+        string token,
+        string extension = "jpg")
+    {
+        var jwt = new JwtSecurityTokenHandler().ReadJwtToken(token);
+
+        var userId = jwt.Subject;
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            userId = jwt.Claims.FirstOrDefault(c =>
+                c.Type == ClaimTypes.NameIdentifier ||
+                c.Type == "nameid")?.Value;
+        }
+
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            throw new InvalidOperationException(
+                "The test JWT does not contain a user ID.");
+        }
+
+        return
+            $"https://res.cloudinary.com/avb2kr31/image/upload/" +
+            $"wardrobe/{userId}/{Guid.NewGuid():N}.{extension}";
     }
 }

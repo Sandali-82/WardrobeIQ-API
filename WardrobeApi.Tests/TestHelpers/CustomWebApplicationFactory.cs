@@ -21,6 +21,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     public readonly string TestDatabaseName = $"WardrobeTestDb_{Guid.NewGuid():N}";
     public readonly FakeEmailService FakeEmailService = new();
     public readonly FakeGeminiService FakeGeminiService = new();
+    public bool EnableRateLimiting { get; set; } = false;
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -34,7 +35,10 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 ["Jwt:Key"] = "test-signing-key-not-for-real-use-1234567890",
                 ["Jwt:Issuer"] = "WardrobeApi",
                 ["Jwt:Audience"] = "WardrobeApiUsers",
-                ["RateLimiting:Enabled"] = "false",
+                ["RateLimiting:Enabled"] = EnableRateLimiting.ToString(),
+                ["Cloudinary:CloudName"] = "avb2kr31",
+                ["Cloudinary:ApiKey"] = "test-api-key",
+                ["Cloudinary:ApiSecret"] = "test-api-secret",
             });
         });
 
