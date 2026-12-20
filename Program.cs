@@ -11,12 +11,30 @@ using System.Text;
 using WardrobeApi.Models;
 using WardrobeApi.Repositories;
 using WardrobeApi.Services;
+using Microsoft.Extensions.Options;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// --- MongoDB ---
-builder.Services.Configure<MongoDbSettings>(builder.Configuration.GetSection("MongoDb"));
+// --- MongoDB configuration validation ---
+builder.Services.AddSingleton<
+    IValidateOptions<MongoDbSettings>,
+    MongoDbSettingsValidator>();
+
+builder.Services
+    .AddOptions<MongoDbSettings>()
+    .Bind(builder.Configuration.GetSection("MongoDb"))
+    .ValidateOnStart();
 builder.Services.AddSingleton<MongoDbContext>();
+
+// --- JWT configuration validation ---
+builder.Services.AddSingleton<
+    IValidateOptions<JwtSettings>,
+    JwtSettingsValidator>();
+
+builder.Services
+    .AddOptions<JwtSettings>()
+    .Bind(builder.Configuration.GetSection(JwtSettings.SectionName))
+    .ValidateOnStart();
 
 // --- JWT service ---
 builder.Services.AddSingleton<IJwtService, JwtService>();
@@ -30,15 +48,31 @@ builder.Services.AddScoped<IWornLogRepository, WornLogRepository>();
 // --- Token version validator ---
 builder.Services.AddScoped<ITokenVersionValidator, TokenVersionValidator>();
 
+// --- Gemini configuration validation ---
+builder.Services.AddSingleton<
+    IValidateOptions<GeminiSettings>,
+    GeminiSettingsValidator>();
+
+builder.Services
+    .AddOptions<GeminiSettings>()
+    .Bind(builder.Configuration.GetSection(GeminiSettings.SectionName))
+    .ValidateOnStart();
+
 // --- Gemini service ---
 builder.Services.AddHttpClient<IGeminiService, GeminiService>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(180); // 3 minutes - image analysis can be slow
 });
 
-// --- Cloudinary signed uploads ---
-builder.Services.Configure<CloudinarySettings>(
-    builder.Configuration.GetSection("Cloudinary"));
+// --- Cloudinary configuration validation ---
+builder.Services.AddSingleton<
+    IValidateOptions<CloudinarySettings>,
+    CloudinarySettingsValidator>();
+
+builder.Services
+    .AddOptions<CloudinarySettings>()
+    .Bind(builder.Configuration.GetSection("Cloudinary"))
+    .ValidateOnStart();
 
 builder.Services.AddScoped<CloudinaryImageUrlValidator>();
 
@@ -46,11 +80,20 @@ builder.Services.AddScoped<
     ICloudinarySignatureService,
     CloudinarySignatureService>();
 
-//---Email service (Brevo HTTP API)---
+// --- Email configuration validation ---
+builder.Services.AddSingleton<
+    IValidateOptions<EmailSettings>,
+    EmailSettingsValidator>();
+
+builder.Services
+    .AddOptions<EmailSettings>()
+    .Bind(builder.Configuration.GetSection(EmailSettings.SectionName))
+    .ValidateOnStart();
+
+// --- Email service (Brevo HTTP API) ---
 builder.Services.AddHttpClient<IEmailService, EmailService>();
 
 // --- Auth ---
-var jwtKey = builder.Configuration["Jwt:Key"]!;
 builder.Services.AddAuthentication(options =>
 {
     options.DefaultAuthenticateScheme = JwtBearerDefaults.AuthenticationScheme;
@@ -184,16 +227,6 @@ builder.Services.AddRateLimiter(options =>
             TimeSpan.FromMinutes(5)));
 });
 
-// --- CORS (Angular dev server) ---
-builder.Services.AddCors(options =>
-{
-    options.AddPolicy("AllowAll", policy =>
-    {
-        policy.AllowAnyOrigin()
-              .AllowAnyHeader()
-              .AllowAnyMethod();
-    });
-});
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -240,7 +273,6 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseRouting();
-app.UseCors("AllowAll");
 app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();

@@ -39,6 +39,10 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 ["Cloudinary:CloudName"] = "avb2kr31",
                 ["Cloudinary:ApiKey"] = "test-api-key",
                 ["Cloudinary:ApiSecret"] = "test-api-secret",
+                ["Gemini:ApiKey"] = "test-gemini-api-key",
+                ["EmailSettings:SenderName"] = "WardrobeIQ Test",
+                ["EmailSettings:SenderEmail"] = "wardrobeiq-test@example.com",
+                ["EmailSettings:BrevoApiKey"] = "test-brevo-api-key",
             });
         });
 
