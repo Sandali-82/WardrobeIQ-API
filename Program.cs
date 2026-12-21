@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using System.Threading.RateLimiting;
 using System.Globalization;
 using System.Security.Claims;
+using System.Net;
 using System.Text;
 using WardrobeApi.Models;
 using WardrobeApi.Repositories;
@@ -249,7 +250,9 @@ builder.Services.AddSwaggerGen();
 // default trusted-proxy restriction is lifted.
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
+    options.ForwardLimit = 1;
+
     options.KnownIPNetworks.Clear();
     options.KnownProxies.Clear();
 });
@@ -309,6 +312,21 @@ app.MapGet("/", () => Results.Content(
     </html>
     """,
     "text/html"));
+static string GetClientIpAddress(HttpContext context)
+{
+    if (!context.Request.Headers.TryGetValue(
+            "CF-Connecting-IP", out var values) ||
+        values.Count != 1)
+    {
+        return "unknown";
+    }
+
+    var value = values[0]?.Trim();
+
+    return IPAddress.TryParse(value, out var address)
+        ? address.ToString()
+        : "unknown";
+}
 
 static RateLimitPartition<string> CreateIpRateLimitPartition(
     HttpContext context,
@@ -323,8 +341,7 @@ static RateLimitPartition<string> CreateIpRateLimitPartition(
         return RateLimitPartition.GetNoLimiter(
             "rate-limits-disabled");
 
-    var ipAddress =
-        context.Connection.RemoteIpAddress?.ToString() ?? "unknown";
+    var ipAddress = GetClientIpAddress(context);
 
     return RateLimitPartition.GetFixedWindowLimiter(
         ipAddress,
@@ -355,7 +372,7 @@ static RateLimitPartition<string> CreateUserRateLimitPartition(
 
     var partitionKey = !string.IsNullOrWhiteSpace(userId)
         ? $"user:{userId}"
-        : $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+        : $"ip:{GetClientIpAddress(context)}";
 
     return RateLimitPartition.GetFixedWindowLimiter(
         partitionKey,
