@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using Microsoft.AspNetCore.RateLimiting;
 using WardrobeApi.DTOs;
 using WardrobeApi.Repositories;
 using WardrobeApi.Services;
@@ -85,7 +86,7 @@ public class ProfileController : ControllerBase
     }
 
     // ---------- Skin undertone (photo-based, via Gemini vision) ----------
-
+    [EnableRateLimiting("GeminiAI")]
     [HttpPost("undertone")]
     public async Task<ActionResult<UndertoneResponse>> AnalyzeUndertone(UndertoneRequest request)
     {
@@ -125,7 +126,7 @@ public class ProfileController : ControllerBase
     }
 
     // ---------- Styling guide (combines all three, occasion-independent) ----------
-
+    [EnableRateLimiting("GeminiAI")]
     [HttpGet("styling-guide")]
     public async Task<ActionResult<StylingGuideResponse>> GetStylingGuide()
     {

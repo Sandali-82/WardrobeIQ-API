@@ -225,6 +225,12 @@ builder.Services.AddRateLimiter(options =>
             context,
             10,
             TimeSpan.FromMinutes(5)));
+
+    options.AddPolicy("GeminiAI", context =>
+        CreateUserRateLimitPartition(
+            context,
+            10,
+            TimeSpan.FromMinutes(15)));
 });
 
 // --- Global exception handling ---
@@ -279,8 +285,8 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseRouting();
-app.UseRateLimiter();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 app.MapControllers();
 
@@ -322,6 +328,37 @@ static RateLimitPartition<string> CreateIpRateLimitPartition(
 
     return RateLimitPartition.GetFixedWindowLimiter(
         ipAddress,
+        _ => new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = permitLimit,
+            Window = window,
+            QueueLimit = 0,
+            AutoReplenishment = true
+        });
+}
+
+static RateLimitPartition<string> CreateUserRateLimitPartition(
+    HttpContext context,
+    int permitLimit,
+    TimeSpan window)
+{
+    var enabled = context.RequestServices
+        .GetRequiredService<IConfiguration>()
+        .GetValue("RateLimiting:Enabled", true);
+
+    if (!enabled)
+        return RateLimitPartition.GetNoLimiter("rate-limits-disabled");
+
+    var userId =
+        context.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value
+        ?? context.User.FindFirst("sub")?.Value;
+
+    var partitionKey = !string.IsNullOrWhiteSpace(userId)
+        ? $"user:{userId}"
+        : $"ip:{context.Connection.RemoteIpAddress?.ToString() ?? "unknown"}";
+
+    return RateLimitPartition.GetFixedWindowLimiter(
+        partitionKey,
         _ => new FixedWindowRateLimiterOptions
         {
             PermitLimit = permitLimit,
