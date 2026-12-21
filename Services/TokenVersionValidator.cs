@@ -30,8 +30,8 @@ public class TokenVersionValidator : ITokenVersionValidator
         catch (Exception ex)
         {
             _logger.LogError(
-                ex,
-                "TokenVersion validation failed.");
+                "TokenVersion validation failed. Exception type: {ExceptionType}",
+                ex.GetType().Name);
 
             // Fail closed when database validation fails.
             return false;

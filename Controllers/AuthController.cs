@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
 using System.Text.Encodings.Web;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Extensions.Logging;
 using MongoDB.Driver;
 using WardrobeApi.DTOs;
 using WardrobeApi.Models;
@@ -19,14 +20,18 @@ public class AuthController : ControllerBase
     private readonly IJwtService _jwt;
     private readonly IEmailService _emailService;
 
+    private readonly ILogger<AuthController> _logger;
+
     public AuthController(
-        IUserRepository users,
-        IJwtService jwt,
-        IEmailService emailService)
+    IUserRepository users,
+    IJwtService jwt,
+    IEmailService emailService,
+    ILogger<AuthController> logger)
     {
         _users = users;
         _jwt = jwt;
         _emailService = emailService;
+        _logger = logger;
     }
 
     private string CurrentUserId =>
@@ -88,8 +93,9 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine(
-                $"[EMAIL SEND FAILED] {ex.GetType().Name}: {ex.Message}");
+            _logger.LogWarning(
+                "Confirmation email could not be sent. Exception type: {ExceptionType}",
+                ex.GetType().Name);
         }
 
         return Ok(new
@@ -176,8 +182,9 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine(
-                $"[EMAIL RESEND FAILED] {ex.GetType().Name}: {ex.Message}");
+            _logger.LogWarning(
+                "Confirmation email resend failed. Exception type: {ExceptionType}",
+                ex.GetType().Name);
         }
 
         return Ok(new { message = genericMessage });
@@ -301,8 +308,9 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine(
-                $"[EMAIL SEND FAILED] {ex.GetType().Name}: {ex.Message}");
+            _logger.LogWarning(
+                "Password reset email could not be sent. Exception type: {ExceptionType}",
+                ex.GetType().Name);
         }
 
         return Ok(new { message = genericMessage });
@@ -532,8 +540,9 @@ public class AuthController : ControllerBase
         }
         catch (Exception ex)
         {
-            Console.WriteLine(
-                $"[EMAIL CHANGE SEND FAILED] {ex.GetType().Name}: {ex.Message}");
+            _logger.LogWarning(
+                "Email change confirmation could not be sent. Exception type: {ExceptionType}",
+                ex.GetType().Name);
 
             return StatusCode(500, new
             {

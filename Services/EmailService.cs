@@ -120,8 +120,10 @@ public class EmailService : IEmailService
 
         if (!response.IsSuccessStatusCode)
         {
-            var body = await response.Content.ReadAsStringAsync();
-            throw new Exception($"Brevo API returned {(int)response.StatusCode}: {body}");
+            throw new HttpRequestException(
+                $"Brevo API returned HTTP {(int)response.StatusCode}.",
+                null,
+                response.StatusCode);
         }
     }
 }

@@ -80,18 +80,30 @@ public class GeminiServiceTests
     }
 
     [Fact]
-    public async Task WhenEveryModelFails_ThrowsWithTheDetailsAndTriesEachModelOnce()
+    public async Task WhenEveryModelFails_ThrowsGenericErrorAndTriesEachModelOnce()
     {
         var handler = new FakeHttpMessageHandler()
-            .RespondAlways(HttpStatusCode.ServiceUnavailable, """{"error":"busy"}""");
+            .RespondAlways(
+                HttpStatusCode.ServiceUnavailable,
+                """{"error":"busy"}""");
+
         var service = CreateService(handler);
 
-        Func<Task> act = () => service.AnalyzeSkinUndertoneAsync(ImageBase64, "image/jpeg");
+        Func<Task> act = () =>
+            service.AnalyzeSkinUndertoneAsync(ImageBase64, "image/jpeg");
 
-        await act.Should().ThrowAsync<InvalidOperationException>()
-            .WithMessage("*All Gemini models failed*503*");
+        var exception = await act.Should()
+            .ThrowAsync<InvalidOperationException>();
+
+        exception.Which.Message.Should().Be(
+            "Gemini service is temporarily unavailable. Please try again later.");
+
+        exception.Which.Message.Should().NotContain("busy");
+        exception.Which.Message.Should().NotContain("503");
+
         handler.RequestUrls.Should().HaveCountGreaterThan(1);
-        handler.RequestUrls.Should().OnlyHaveUniqueItems("each model is tried only once");
+        handler.RequestUrls.Should().OnlyHaveUniqueItems(
+            "each model is tried only once");
     }
 
     [Fact]

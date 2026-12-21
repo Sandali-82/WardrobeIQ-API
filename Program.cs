@@ -227,6 +227,10 @@ builder.Services.AddRateLimiter(options =>
             TimeSpan.FromMinutes(5)));
 });
 
+// --- Global exception handling ---
+builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
+builder.Services.AddProblemDetails();
+
 
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
@@ -245,6 +249,8 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
 });
 
 var app = builder.Build();
+
+app.UseExceptionHandler();
 
 // Ensure MongoDB indexes exist before accepting requests.
 using (var scope = app.Services.CreateScope())
