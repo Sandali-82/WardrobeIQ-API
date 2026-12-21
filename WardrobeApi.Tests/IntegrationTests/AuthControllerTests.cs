@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 using Moq;
 using System.Security.Claims;
 using WardrobeApi.Controllers;
+using Microsoft.Extensions.Logging.Abstractions;
 using WardrobeApi.DTOs;
 using WardrobeApi.Models;
 using WardrobeApi.Repositories;
@@ -22,7 +23,11 @@ public class AuthControllerUnitTests
 
     private AuthController CreateController(string? authenticatedUserId = null)
     {
-        var controller = new AuthController(_usersMock.Object, _jwtMock.Object, _emailMock.Object);
+        var controller = new AuthController(
+            _usersMock.Object,
+            _jwtMock.Object,
+            _emailMock.Object,
+            NullLogger<AuthController>.Instance);
 
         // Register/ConfirmEmail read Request.Scheme/Request.Host, so every
         // test needs a minimal HttpContext even if it doesn't care about auth.
