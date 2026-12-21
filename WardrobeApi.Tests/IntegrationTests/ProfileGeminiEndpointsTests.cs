@@ -20,6 +20,7 @@ public class ProfileGeminiEndpointsTests : IClassFixture<CustomWebApplicationFac
         _factory.FakeGeminiService.ThrowOnNextCall = false;
         _factory.FakeGeminiService.UndertoneToReturn = "warm";
         _factory.FakeGeminiService.UndertoneExplanationToReturn = "Warm golden tones observed.";
+        _factory.FakeGeminiService.ExceptionToThrowOnNextCall = null;
     }
 
     private async Task AuthenticateAsync()
@@ -66,6 +67,11 @@ public class ProfileGeminiEndpointsTests : IClassFixture<CustomWebApplicationFac
             new { imageBase64 = "ZmFrZS1pbWFnZS1kYXRh", mimeType = "image/jpeg" });
 
         response.StatusCode.Should().Be(HttpStatusCode.BadGateway);
+
+        var body = await response.Content.ReadAsStringAsync();
+
+        body.Should().Contain("Couldn't analyze the photo right now.");
+        body.Should().NotContain("Simulated Gemini failure.");
     }
 
     [Fact]
@@ -129,5 +135,43 @@ public class ProfileGeminiEndpointsTests : IClassFixture<CustomWebApplicationFac
         var response = await _client.GetAsync("/api/profile/styling-guide");
 
         response.StatusCode.Should().Be(HttpStatusCode.BadGateway);
+
+        var body = await response.Content.ReadAsStringAsync();
+
+        body.Should().Contain("Couldn't build a styling guide right now.");
+        body.Should().NotContain("Simulated Gemini failure.");
+    }
+
+    [Fact]
+    public async Task AnalyzeUndertone_WhenUnexpectedExceptionOccurs_ReturnsGenericInternalServerError()
+    {
+        await AuthenticateAsync();
+
+        const string sensitiveDetail =
+            "private-database-connection-detail";
+
+        _factory.FakeGeminiService.ExceptionToThrowOnNextCall =
+            new ArgumentException(sensitiveDetail);
+
+        var response = await _client.PostAsJsonAsync(
+            "/api/profile/undertone",
+            new
+            {
+                imageBase64 = "ZmFrZS1pbWFnZS1kYXRh",
+                mimeType = "image/jpeg"
+            });
+
+        response.StatusCode.Should()
+            .Be(HttpStatusCode.InternalServerError);
+
+        var body = await response.Content.ReadAsStringAsync();
+
+        body.Should().Contain(
+            "An unexpected error occurred. Please try again later.");
+
+        body.Should().Contain("traceId");
+
+        body.Should().NotContain(sensitiveDetail);
+        body.Should().NotContain(nameof(ArgumentException));
     }
 }

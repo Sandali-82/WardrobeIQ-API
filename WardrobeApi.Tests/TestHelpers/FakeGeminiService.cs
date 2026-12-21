@@ -14,6 +14,8 @@ public class FakeGeminiService : IGeminiService
     public string UndertoneExplanationToReturn { get; set; } = "Warm golden tones observed.";
     public bool ThrowOnNextCall { get; set; } = false;
 
+    public Exception? ExceptionToThrowOnNextCall { get; set; }
+
     // When set, SuggestOutfitAsync returns exactly these ids instead of the
     // default "first two items in the wardrobe" - lets tests simulate the
     // AI "hallucinating" an id that isn't actually in the user's wardrobe,
@@ -25,8 +27,7 @@ public class FakeGeminiService : IGeminiService
         List<ClothingItem> wardrobe, string occasion, string? notes,
         string? faceShape = null, string? bodyShape = null, string? skinUndertone = null)
     {
-        if (ThrowOnNextCall)
-            throw new InvalidOperationException("Simulated Gemini failure.");
+        ThrowIfConfigured();
 
         var ids = SuggestedItemIdsOverride ?? wardrobe.Take(2).Select(i => i.Id).ToList();
         return Task.FromResult((ids, SuggestionExplanationToReturn));
@@ -35,8 +36,7 @@ public class FakeGeminiService : IGeminiService
     public Task<(string Undertone, string Explanation)> AnalyzeSkinUndertoneAsync(
         string imageBase64, string mimeType)
     {
-        if (ThrowOnNextCall)
-            throw new InvalidOperationException("Simulated Gemini failure.");
+        ThrowIfConfigured();
 
         return Task.FromResult((UndertoneToReturn, UndertoneExplanationToReturn));
     }
@@ -44,8 +44,7 @@ public class FakeGeminiService : IGeminiService
     public Task<(string Necklines, string Hairstyles, string Sleeves, string Silhouettes, string Colors, string Avoid)>
         GetStylingGuideAsync(string? faceShape, string? bodyShape, string? skinUndertone)
     {
-        if (ThrowOnNextCall)
-            throw new InvalidOperationException("Simulated Gemini failure.");
+        ThrowIfConfigured();
 
         return Task.FromResult((
             Necklines: "V-necks",
@@ -55,5 +54,17 @@ public class FakeGeminiService : IGeminiService
             Colors: "Warm earth tones",
             Avoid: "Boxy cuts"
         ));
+    }
+
+    private void ThrowIfConfigured()
+    {
+        if (ExceptionToThrowOnNextCall is { } exception)
+        {
+            ExceptionToThrowOnNextCall = null;
+            throw exception;
+        }
+
+        if (ThrowOnNextCall)
+            throw new InvalidOperationException("Simulated Gemini failure.");
     }
 }

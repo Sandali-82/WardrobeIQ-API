@@ -103,8 +103,14 @@ public class ProfileController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            _logger.LogError(ex, "Skin undertone analysis failed");
-            return StatusCode(502, new { message = "Couldn't analyze the photo right now.", detail = ex.Message });
+            _logger.LogError(
+                "Skin undertone analysis failed. Exception type: {ExceptionType}",
+                ex.GetType().Name);
+
+            return StatusCode(502, new
+            {
+                message = "Couldn't analyze the photo right now."
+            });
         }
     }
 
@@ -141,8 +147,14 @@ public class ProfileController : ControllerBase
         }
         catch (InvalidOperationException ex)
         {
-            _logger.LogError(ex, "Styling guide generation failed");
-            return StatusCode(502, new { message = "Couldn't build a styling guide right now.", detail = ex.Message });
+            _logger.LogError(
+                "Styling guide generation failed. Exception type: {ExceptionType}",
+                ex.GetType().Name);
+
+            return StatusCode(502, new
+            {
+                message = "Couldn't build a styling guide right now."
+            });
         }
     }
 }
