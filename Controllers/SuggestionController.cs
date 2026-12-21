@@ -1,6 +1,7 @@
 ﻿using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using System.Security.Claims;
+using Microsoft.AspNetCore.RateLimiting;
 using WardrobeApi.DTOs;
 using WardrobeApi.Repositories;
 using WardrobeApi.Services;
@@ -34,6 +35,7 @@ public class SuggestionController : ControllerBase
 
     // POST /api/suggestion/occasion
     // Body: { "occasion": "casual", "notes": "outdoor, evening" }
+    [EnableRateLimiting("GeminiAI")]
     [HttpPost("occasion")]
     public async Task<ActionResult<OutfitSuggestionResponse>> SuggestForOccasion(OccasionSuggestionRequest request)
     {
