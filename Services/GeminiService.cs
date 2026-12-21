@@ -182,8 +182,6 @@ public class GeminiService : IGeminiService
         var jsonBody = JsonSerializer.Serialize(requestBody);
         _logger.LogInformation("Sending Gemini request, payload size {Bytes} bytes", jsonBody.Length);
 
-        var errors = new List<string>();
-
         foreach (var model in ModelFallbackChain)
         {
             // The API key goes in a header instead of the query string so it never
@@ -201,35 +199,40 @@ public class GeminiService : IGeminiService
                 request.Headers.Add("x-goog-api-key", apiKey);
 
                 using var response = await _http.SendAsync(request, cts.Token);
-                var raw = await response.Content.ReadAsStringAsync(cts.Token);
 
-                if (response.IsSuccessStatusCode)
+                if (!response.IsSuccessStatusCode)
                 {
-                    _logger.LogInformation("Gemini model {Model} succeeded", model);
-                    return raw;
+                    _logger.LogWarning(
+                        "Gemini model {Model} returned HTTP {StatusCode}.",
+                        model,
+                        (int)response.StatusCode);
+
+                    continue;
                 }
 
-                var shortBody = raw.Length > 500 ? raw[..500] : raw;
-                _logger.LogWarning("Gemini model {Model} returned {Status}: {Body}",
-                    model, (int)response.StatusCode, shortBody);
-                errors.Add($"{model} ({(int)response.StatusCode}): {shortBody}");
+                var raw = await response.Content.ReadAsStringAsync(cts.Token);
+
+                _logger.LogInformation("Gemini model {Model} succeeded", model);
+
+                return raw;
             }
             catch (OperationCanceledException)
             {
                 _logger.LogWarning("Gemini model {Model} timed out after {Seconds}s",
                     model, PerModelTimeout.TotalSeconds);
-                errors.Add($"{model} (timeout after {PerModelTimeout.TotalSeconds}s)");
             }
-            catch (HttpRequestException ex)
+            catch (HttpRequestException)
             {
-                _logger.LogWarning(ex, "Gemini model {Model} request failed (network error)", model);
-                errors.Add($"{model} (network error): {ex.Message}");
+                _logger.LogWarning(
+                    "Gemini model {Model} request failed due to a network error.",
+                    model);
             }
         }
 
-        _logger.LogError("All Gemini models failed");
+        _logger.LogError("All Gemini models failed.");
+
         throw new InvalidOperationException(
-            $"All Gemini models failed. Details: {string.Join(" | ", errors)}");
+            "Gemini service is temporarily unavailable. Please try again later.");
     }
     private string ExtractTextFromResponse(string raw)
     {
@@ -254,9 +257,13 @@ public class GeminiService : IGeminiService
                                        or ArgumentOutOfRangeException or IndexOutOfRangeException
                                        or JsonException)
         {
-            var shortRaw = raw.Length > 500 ? raw[..500] : raw;
-            _logger.LogError(ex, "Unexpected Gemini response shape: {Raw}", shortRaw);
-            throw new InvalidOperationException("Gemini returned an unexpected response.", ex);
+            _logger.LogError(
+                "Gemini returned an unexpected response shape. Exception type: {ExceptionType}",
+                ex.GetType().Name);
+
+            throw new InvalidOperationException(
+               "Gemini returned an unexpected response.",
+               ex);
         }
     }
 }
