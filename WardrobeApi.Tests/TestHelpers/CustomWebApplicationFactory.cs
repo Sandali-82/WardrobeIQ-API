@@ -43,6 +43,7 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
                 ["EmailSettings:SenderName"] = "WardrobeIQ Test",
                 ["EmailSettings:SenderEmail"] = "wardrobeiq-test@example.com",
                 ["EmailSettings:BrevoApiKey"] = "test-brevo-api-key",
+                ["PublicApi:BaseUrl"] = "https://api.example.test",
             });
         });
 

@@ -91,6 +91,16 @@ builder.Services
     .Bind(builder.Configuration.GetSection(EmailSettings.SectionName))
     .ValidateOnStart();
 
+// --- Public API configuration validation ---
+builder.Services.AddSingleton<
+    IValidateOptions<PublicApiSettings>,
+    PublicApiSettingsValidator>();
+
+builder.Services
+    .AddOptions<PublicApiSettings>()
+    .Bind(builder.Configuration.GetSection(PublicApiSettings.SectionName))
+    .ValidateOnStart();
+
 // --- Email service (Brevo HTTP API) ---
 builder.Services.AddHttpClient<IEmailService, EmailService>();
 
