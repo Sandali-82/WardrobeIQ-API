@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Authentication.JwtBearer;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.AspNetCore.RateLimiting;
@@ -253,20 +252,6 @@ builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
-// Render terminates HTTPS at its edge proxy and forwards plain HTTP to the
-// container. Reading X-Forwarded-Proto makes Request.Scheme report "https",
-// so links built from the request (confirmation and password reset emails)
-// use https. The container is only reachable through Render's proxy, so the
-// default trusted-proxy restriction is lifted.
-builder.Services.Configure<ForwardedHeadersOptions>(options =>
-{
-    options.ForwardedHeaders = ForwardedHeaders.XForwardedProto;
-    options.ForwardLimit = 1;
-
-    options.KnownIPNetworks.Clear();
-    options.KnownProxies.Clear();
-});
-
 var app = builder.Build();
 
 app.UseExceptionHandler();
@@ -279,8 +264,6 @@ using (var scope = app.Services.CreateScope())
 
     await mongoDbContext.EnsureEmailIndexesAsync();
 }
-
-app.UseForwardedHeaders();
 
 if (app.Environment.IsDevelopment())
 {

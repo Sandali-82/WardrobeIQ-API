@@ -9,6 +9,7 @@ using WardrobeApi.DTOs;
 using WardrobeApi.Models;
 using WardrobeApi.Repositories;
 using WardrobeApi.Services;
+using Microsoft.Extensions.Options;
 
 namespace WardrobeApi.Tests.UnitTests.Controllers;
 
@@ -27,10 +28,13 @@ public class AuthControllerUnitTests
             _usersMock.Object,
             _jwtMock.Object,
             _emailMock.Object,
+            Options.Create(new PublicApiSettings
+            {
+                BaseUrl = "https://api.example.test/"
+            }),
             NullLogger<AuthController>.Instance);
 
-        // Register/ConfirmEmail read Request.Scheme/Request.Host, so every
-        // test needs a minimal HttpContext even if it doesn't care about auth.
+        // Set up a minimal HttpContext for controller tests.
         var httpContext = new DefaultHttpContext();
 
         if (authenticatedUserId != null)
@@ -369,8 +373,6 @@ public class AuthControllerUnitTests
             .Returns(Task.CompletedTask);
 
         var controller = CreateController();
-        controller.Request.Scheme = "https";
-        controller.Request.Host = new HostString("api.example.com");
 
         var result = await controller.ForgotPassword(new ForgotPasswordRequest(Email: "user@example.com"));
 
@@ -531,8 +533,6 @@ public class AuthControllerUnitTests
             .Returns(Task.CompletedTask);
 
         var controller = CreateController();
-        controller.Request.Scheme = "https";
-        controller.Request.Host = new HostString("api.example.com");
 
         var before = DateTime.UtcNow;
 
@@ -674,8 +674,6 @@ public class AuthControllerUnitTests
             .Returns(Task.CompletedTask);
 
         var controller = CreateController();
-        controller.Request.Scheme = "https";
-        controller.Request.Host = new HostString("api.example.com");
 
         var before = DateTime.UtcNow;
 
