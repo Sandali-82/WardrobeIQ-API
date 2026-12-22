@@ -52,31 +52,89 @@ Please do not change the demo account's password.
 
 ## Tech Stack
 
-- **Framework:** ASP.NET Core (net9.0)
+- **Framework:** ASP.NET Core (net10.0)
 - **Database:** MongoDB (Atlas in production)
 - **AI/Vision:** Gemini API
-- **Auth:** JWT + BCrypt
+- **Authentication:** JWT + BCrypt
+- **Image Storage:** Cloudinary
 - **Email:** Brevo transactional email API
 - **Hosting:** Docker on Render
 - **CI:** GitHub Actions
 - **Testing:** xUnit, Moq, FluentAssertions, Mongo2Go
+- **Coverage:** Coverlet + ReportGenerator
+
+### Project Structure
+
+```text
+WardrobeIQ-API/
+├── .github/
+│   └── workflows/              # GitHub Actions CI workflow
+├── assets/
+│   └── icon/                   # Application icon
+├── Controllers/                # REST API endpoints
+├── DTOs/                       # Data Transfer Objects
+├── Models/                     # Application and database models
+├── Repositories/               # Data access and repository logic
+├── Services/                   # Business logic and external integrations
+├── Properties/                 # Application launch settings
+├── docs/
+│   └── screenshots/            # Project screenshots
+├── WardrobeApi.Tests/
+│   ├── UnitTests/
+│   │   ├── Controllers/
+│   │   └── Services/
+│   ├── IntegrationTests/
+│   └── TestHelpers/
+├── .dockerignore
+├── .gitignore
+├── Dockerfile
+├── LICENSE.txt
+├── Program.cs                  # Application entry point and configuration
+├── WardrobeApi.csproj          # API project file
+├── WardrobeApi.sln             # Solution file
+├── appsettings.json            # Application configuration
+└── appsettings.example.json    # Example configuration template
+```
+
+**Main Components**
+
+- **Controllers:** Handle incoming HTTP requests and API responses.
+- **DTOs:** Define the data transferred between clients and the API.
+- **Models:** Represent application entities and database documents.
+- **Repositories:** Handle database operations.
+- **Services:** Contain business logic and integrations with external services.
+- **WardrobeApi.Tests:** Contains unit tests, integration tests, and shared test helpers.
+- **Program.cs:** Configures application services, middleware, and the API pipeline.
+- **.github/workflows:** Contains the GitHub Actions continuous integration workflow.
+- **docs/screenshots:** Stores project documentation screenshots.
 
 ## API Overview
 
 | Area | Endpoints |
 |---|---|
-| Auth | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/confirm-email`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `PATCH /api/auth/profile`, `PUT /api/auth/change-password` |
-| Wardrobe | `/api/clothingitem`, `/api/outfit`, `/api/wornlog` |
-| Profile | `/api/profile/face-shape`, `/api/profile/body-shape`, `/api/profile/undertone`, `/api/profile/styling-guide` |
-| AI suggestions | `GET /api/suggestion/occasion-types`, `POST /api/suggestion/occasion` |
+| Authentication | `POST /api/auth/register`, `POST /api/auth/login`, `GET /api/auth/confirm-email`, `POST /api/auth/resend-confirmation` |
+| Password Management | `POST /api/auth/forgot-password`, `GET /api/auth/reset-password-redirect`, `POST /api/auth/reset-password`, `PUT /api/auth/change-password` |
+| Profile & Account | `PATCH /api/auth/profile`, `POST /api/auth/request-email-change`, `GET /api/auth/confirm-email-change`, `POST /api/auth/confirm-email-change` |
+| Clothing Items | `GET /api/clothingitem`, `GET /api/clothingitem/{id}`, `POST /api/clothingitem`, `PUT /api/clothingitem/{id}`, `DELETE /api/clothingitem/{id}` |
+| Outfits | `GET /api/outfit`, `GET /api/outfit/{id}`, `POST /api/outfit`, `PUT /api/outfit/{id}`, `DELETE /api/outfit/{id}` |
+| Worn Logs | `GET /api/wornlog`, `POST /api/wornlog`, `DELETE /api/wornlog/{id}` |
+| Profile & Style Analysis | `POST /api/profile/face-shape`, `GET /api/profile/face-shape`, `POST /api/profile/body-shape`, `GET /api/profile/body-shape`, `POST /api/profile/undertone`, `GET /api/profile/undertone`, `GET /api/profile/styling-guide` |
+| AI Suggestions | `GET /api/suggestion/occasion-types`, `POST /api/suggestion/occasion` |
+| Image Upload | `POST /api/cloudinary/upload-signature` |
 
-All endpoints except registration, login, email confirmation, and password reset require a JWT (`Authorization: Bearer <token>`). When running in development, Swagger UI at `/swagger` lists every endpoint.
+Endpoints requiring authentication use a JWT access token in the request header:
+
+`Authorization: Bearer <token>`
+
+Public endpoints include registration, login, email confirmation, password reset, and the password-reset redirect. Other endpoints require authentication.
+
+When running in development, Swagger UI at `/swagger` provides interactive API documentation.
 
 ## Getting Started
 
 ### Prerequisites
 
-- .NET SDK (net9.0)
+- .NET SDK (net10.0)
 - MongoDB instance (local or Atlas)
 - Gemini API key ([ai.google.dev](https://ai.google.dev))
 - Brevo API key and a sender address verified in your Brevo account (used to send the confirmation and password reset emails)
@@ -123,6 +181,14 @@ cp appsettings.example.json appsettings.Development.json
     "SenderName": "WardrobeIQ Team",
     "SenderEmail": "your-sender-email-address",
     "BrevoApiKey": "your-brevo-api-key-here"
+  },
+  "PublicApi": {
+    "BaseUrl": "https://wardrobeiq-api.onrender.com"
+  },
+  "Cloudinary": {
+    "CloudName": "YOUR_CLOUD_NAME",
+    "ApiKey": "YOUR_API_KEY",
+    "ApiSecret": "YOUR_API_SECRET"
   }
 }
 ```
@@ -141,77 +207,145 @@ dotnet run
 | File | Committed? | Purpose |
 |---|---|---|
 | `appsettings.json` | ✅ Yes | Base config, placeholder values only |
-| `appsettings.example.json` | ✅ Yes | Template showing the expected shape for local secrets |
-| `appsettings.Development.json` | ❌ No (gitignored) | Real local secrets (Mongo connection string, JWT key, Gemini API key, Brevo API key) |
+| `appsettings.example.json` | ✅ Yes | Template showing the expected configuration structure |
+| `appsettings.Development.json` | ❌ No (gitignored) | Local development configuration and secrets |
+
+The example configuration includes:
+
+- MongoDb — MongoDB connection string and database name
+- Jwt — JWT signing key, issuer, and audience
+- Gemini — Gemini API key
+- EmailSettings — Brevo API key and sender details
+- PublicApi — Canonical public API base URL used when generating email links
+- Cloudinary — Cloudinary account credentials
 
 ## Deployment
 
-The API is deployed to Render as a Docker container, with MongoDB Atlas as the database. Secrets are set as environment variables on the host instead of files, using double underscores for nested settings:
+The API is deployed to Render as a Docker container, with MongoDB Atlas as the production database.
+
+Configure the required settings as environment variables in the Render dashboard. Use double underscores (__) for nested configuration keys.
+
+Important configuration keys include:
 
 ```text
 MongoDb__ConnectionString
 Jwt__Key
 Gemini__ApiKey
+EmailSettings__SenderName
+EmailSettings__SenderEmail
 EmailSettings__BrevoApiKey
+PublicApi__BaseUrl
+Cloudinary__CloudName
+Cloudinary__ApiKey
+Cloudinary__ApiSecret
+```
+
+Set PublicApi__BaseUrl to the canonical public API URL:
+
+```text
+https://wardrobeiq-api.onrender.com
 ```
 
 Notes:
 
-- Render terminates HTTPS at its proxy and forwards plain HTTP to the container, so the app reads the forwarded headers. This makes the links in emails use `https`.
+- Email links use the canonical public API URL configured through `PublicApi__BaseUrl`, rather than relying on incoming request host or forwarded protocol headers.
 - Render's free tier blocks outbound SMTP, which is why emails are sent through Brevo's HTTPS API. Its outbound IP address is not fixed, so IP restriction must be turned off in the Brevo account.
 - Swagger and HTTPS redirection are only enabled in development.
 
 ## Continuous Integration
 
-Every push and pull request runs `dotnet build` and `dotnet test` in GitHub Actions. Changes reach `main` through pull requests, and the deployment to Render happens from `main`.
+GitHub Actions runs the CI workflow on pushes to main and pull requests targeting main.
+
+The workflow:
+
+1. Checks out the repository with read-only contents permission.
+2. Sets up the .NET 10 SDK.
+3. Restores dependencies.
+4. Builds the solution in Release configuration.
+5. Runs automated tests with Coverlet code coverage collection.
+6. Generates an HTML coverage report and a GitHub Actions job summary using ReportGenerator.
+7. Uploads the coverage report as a workflow artifact.
+
+Changes are merged into main through pull requests. Render deployment is configured to use main.
 
 ## Testing
 
-Run the whole suite from the repository root (the folder that contains the solution file):
+Run the complete test suite from the repository root:
 
 ```bash
-dotnet test
+dotnet test WardrobeApi.Tests/WardrobeApi.Tests.csproj -c Release
 ```
 
-The project has **254 automated tests**, and all of them pass. Line coverage of the API code is **91%** and branch coverage is **82%** (measured with Coverlet and ReportGenerator). The tests need no database, API keys, or email provider: the integration tests start a temporary MongoDB instance with Mongo2Go, and the Gemini and email services are replaced with fakes.(measured with Coverlet and ReportGenerator; the HTML report is attached to every CI run).
+Latest verified test results:
 
+- 365 automated tests passed
+- 0 failed
+- 0 skipped
+- Line coverage: 93.8%
+- Branch coverage: 85.5%
 
-### Test structure
+Coverage is measured using Coverlet and ReportGenerator.
+
+The automated tests do not require production database credentials, Gemini API keys, or a live email provider. Integration tests use Mongo2Go to start a temporary MongoDB instance, while Gemini and email services are replaced with test fakes.
+
+### Test Project Structure
 
 ```text
 WardrobeApi.Tests/
+├── IntegrationTests/       # Tests API behavior and component interactions
 ├── UnitTests/
-│   ├── Controllers/       # controllers tested in isolation with Moq
-│   ├── Services/          # body shape and face shape calculators, password reset token
-│   └── JwtServiceTests.cs
-├── IntegrationTests/      # requests through the real ASP.NET Core pipeline
-└── TestHelpers/           # test server setup, auth helper, fake Gemini and email services
+│   ├── Controllers/        # Controller unit tests
+│   └── Services/           # Service unit tests
+└── TestHelpers/            # Shared test utilities and test infrastructure
 ```
+
+**Test Organization**
+
+- **UnitTests/Controllers:** Tests controller actions, validation, authorization, and response handling.
+- **UnitTests/Services:** Tests individual service methods and business logic.
+- **IntegrationTests:** Tests API endpoints and interactions between application components, including database-related behavior.
+- **TestHelpers:** Provides reusable test utilities, custom test configurations, and shared test infrastructure.
+
+**Test Technologies**
+
+- **xUnit:** Test framework.
+- **Moq:** Mocking dependencies.
+- **FluentAssertions:** Readable test assertions.
+- **Mongo2Go:** MongoDB integration testing.
+- **Coverlet:** Code coverage collection.
+- **ReportGenerator:** Code coverage report generation.
 
 ### Test types
 
 - **Unit tests**
-  - The face shape and body shape calculators, the password reset token helper, and the JWT service are tested directly.
-  - Controllers are tested in isolation with Moq. They depend on repositories (repository pattern), so the database is replaced with a mock.
+  - Face shape and body shape calculators, password reset token helpers, and JWT services are tested directly.
+  - Controllers are tested in isolation using Moq.
 - **Integration tests**
-  - Requests run through the real application pipeline against a temporary MongoDB instance (Mongo2Go), with the Gemini and email services replaced by fakes.
-  - The email flows are tested end to end by reading the emailed link from the fake email service, exactly as a user would read it from their inbox.
+  - Requests run through the real ASP.NET Core pipeline against a temporary MongoDB instance.
+  - Gemini and email services are replaced with fakes.
+  - Email flows are tested by retrieving generated links from the fake email service.
 
-All six controllers are covered by both integration tests and isolated unit tests.
+All seven controllers have corresponding integration tests and/or isolated unit tests.
 
 ### Edge cases covered
 
-- Per-user security: users can only access their own data
-- Cascade deletes: removing an item also cleans up the data that refers to it
-- AI hallucination filtering: AI-suggested items that are not in the user's wardrobe are discarded
-- Fallback when a logged outfit has been deleted
-- Email confirmation: tampered, missing, or reused links, and registration still succeeding when the email provider is down
-- Password reset: unknown emails get the same answer as registered ones, tokens are stored only as hashes, expired and reused tokens are rejected, a token issued for one user cannot reset another, and repeated requests do not send repeated emails
-- Emailed links use `https` when the hosting proxy forwards it
+- Per-user authorization: users can only access their own data.
+- Cascade deletes and related-data cleanup.
+- AI hallucination filtering: suggested items that are not in the user's wardrobe are discarded.
+- Fallback when a logged outfit has been deleted.
+- Email confirmation: tampered, missing, expired, or reused tokens.
+- Password reset: unknown-email response consistency, hashed token storage, expiration, single-use enforcement, and repeated-request protection.
+- Authentication endpoint rate limiting.
+- JWT token-version validation.
+- Secure Cloudinary upload handling.
+- AI endpoint rate limiting.
+- Email links generated using the configured public API URL.
 
 ### Manual testing
 
-All endpoints have also been tested manually with Postman, covering the full flow: auth → wardrobe CRUD → outfit/worn-log → AI suggestions → face/body shape → undertone analysis → styling guide. The email confirmation and password reset flows were also tried on a real Android device with the mobile app.
+The API has also been tested manually using Postman, covering authentication, wardrobe CRUD, outfits, worn logs, AI suggestions, face/body shape calculations, undertone analysis, and styling guidance.
+
+Email confirmation and password reset flows have also been tested on a real Android device using the mobile app.
 
 
 ## Screenshots
