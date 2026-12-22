@@ -86,8 +86,9 @@ public class GeminiService : IGeminiService
         string imageBase64, string mimeType)
     {
         var apiKey = RequireApiKey();
-        _logger.LogInformation("Undertone analysis requested, image base64 length {Length}, mime type {MimeType}",
-         imageBase64.Length, mimeType);
+        _logger.LogInformation(
+            "Undertone analysis requested, image base64 length {Length}",
+            imageBase64.Length);
 
         var prompt = """
             Look at the skin visible in this photo (face, neck, or inner wrist) and estimate
