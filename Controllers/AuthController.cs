@@ -9,6 +9,7 @@ using WardrobeApi.DTOs;
 using WardrobeApi.Models;
 using WardrobeApi.Repositories;
 using WardrobeApi.Services;
+using Microsoft.Extensions.Options;
 
 namespace WardrobeApi.Controllers;
 
@@ -20,17 +21,21 @@ public class AuthController : ControllerBase
     private readonly IJwtService _jwt;
     private readonly IEmailService _emailService;
 
+    private readonly string _publicApiBaseUrl;
+
     private readonly ILogger<AuthController> _logger;
 
     public AuthController(
     IUserRepository users,
     IJwtService jwt,
     IEmailService emailService,
+    IOptions<PublicApiSettings> publicApiOptions,
     ILogger<AuthController> logger)
     {
         _users = users;
         _jwt = jwt;
         _emailService = emailService;
+        _publicApiBaseUrl = publicApiOptions.Value.BaseUrl.TrimEnd('/');
         _logger = logger;
     }
 
@@ -81,7 +86,7 @@ public class AuthController : ControllerBase
         await _users.CreateAsync(user);
 
         var confirmLink =
-            $"{Request.Scheme}://{Request.Host}/api/auth/confirm-email" +
+            $"{_publicApiBaseUrl}/api/auth/confirm-email" +
             $"?userId={Uri.EscapeDataString(user.Id)}" +
             $"&token={Uri.EscapeDataString(confirmationToken)}";
 
@@ -170,7 +175,7 @@ public class AuthController : ControllerBase
             return Ok(new { message = genericMessage });
 
         var confirmLink =
-            $"{Request.Scheme}://{Request.Host}/api/auth/confirm-email" +
+            $"{_publicApiBaseUrl}/api/auth/confirm-email" +
             $"?userId={Uri.EscapeDataString(user.Id)}" +
             $"&token={Uri.EscapeDataString(token)}";
 
@@ -296,7 +301,7 @@ public class AuthController : ControllerBase
             DateTime.UtcNow.Add(PasswordResetLifetime));
 
         var resetLink =
-            $"{Request.Scheme}://{Request.Host}/api/auth/reset-password-redirect" +
+            $"{_publicApiBaseUrl}/api/auth/reset-password-redirect" +
             $"?email={Uri.EscapeDataString(user.Email)}" +
             $"&token={Uri.EscapeDataString(token)}";
 
@@ -528,7 +533,7 @@ public class AuthController : ControllerBase
             now.Add(EmailChangeTokenLifetime));
 
         var confirmLink =
-            $"{Request.Scheme}://{Request.Host}/api/auth/confirm-email-change" +
+            $"{_publicApiBaseUrl}/api/auth/confirm-email-change" +
             $"?userId={Uri.EscapeDataString(user.Id)}" +
             $"&token={Uri.EscapeDataString(token)}";
 
